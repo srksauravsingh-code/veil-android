@@ -29,8 +29,18 @@ public class MainActivity extends Activity {
   Intent picker=new Intent(Intent.ACTION_PICK,android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
   try{startActivityForResult(picker,206);}catch(Exception e){pendingInvite=null;shareInvite(code,null);}
  }
+ private static boolean validInvite(String code){return code!=null&&code.matches("(?:[0-9]{24}|[a-f0-9]{64})");}
+ private static String formatInvite(String code){return code.matches("[0-9]{24}")?code.replaceAll("(.{4})(?!$)","$1 "):code;}
+ private void copyInvite(String code){
+  if(!validInvite(code))return;
+  android.content.ClipData clip=android.content.ClipData.newPlainText("Private VEIL invitation",formatInvite(code));
+  if(Build.VERSION.SDK_INT>=33){android.os.PersistableBundle extras=new android.os.PersistableBundle();extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true);clip.getDescription().setExtras(extras);}
+  android.content.ClipboardManager manager=getSystemService(android.content.ClipboardManager.class);if(manager!=null)manager.setPrimaryClip(clip);
+  if(Build.VERSION.SDK_INT<33)Toast.makeText(this,"Private invitation copied",Toast.LENGTH_SHORT).show();
+ }
  private void shareInvite(String code,String number){
-  String body="Join me on VEIL Friends (Android beta). In Friends > Enter friend invitation, paste this private code: "+code+" . Only share with the intended recipient. https://github.com/srksauravsingh-code/veil-android/actions";
+  if(!validInvite(code))return;
+  String body="Join me on VEIL Messenger.\n\nPrivate invitation "+(code.matches("[0-9]{24}")?"PIN: ":"code: ")+formatInvite(code)+"\n\nOpen VEIL > Chats > Menu > Enter invitation PIN. Single use. Keep this invitation private.";
   try{Intent i;if(number!=null){i=new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",number,null));i.putExtra("sms_body",body);startActivity(i);}else{i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,body);startActivity(Intent.createChooser(i,"Invite a friend"));}}
   catch(Exception e){Toast.makeText(this,"Invitation sharing unavailable. Copy the code instead.",Toast.LENGTH_LONG).show();}
  }
@@ -80,7 +90,8 @@ public class MainActivity extends Activity {
      else if("disable".equals(action)){FriendPushService.disable(this,getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getString("token",""));getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putBoolean("enabled",false).remove("token").remove("last_notified").apply();getSystemService(android.app.job.JobScheduler.class).cancel(FriendNotificationJob.JOB_ID);getSystemService(android.app.NotificationManager.class).cancel(7042);Toast.makeText(this,"Friend notifications disabled",Toast.LENGTH_SHORT).show();}
      else if("settings".equals(action)){new android.app.AlertDialog.Builder(this).setTitle("Friend notification settings").setMessage(""+(getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getBoolean("push_registered",false)?(getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getBoolean("push_delivery",false)?"Push registered; delivery enabled by server.":"Firebase token registered; server delivery pending."):"Periodic checks; enable notifications to register Firebase push.")+" If notifications are blocked, enable them in Android settings.").setNegativeButton("Close",null).setNeutralButton("Android settings",(d,w)->{Intent i=new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());startActivity(i);}).setPositiveButton("Test notification",(d,w)->FriendNotificationJob.testNotification(this)).show();}
      else if("unread".equals(action)){FriendNotificationJob.notifyLatest(this,o.optString("latest"));}
-     else if("invite".equals(action)){String code=o.optString("code");if(code.matches("[a-f0-9]{64}"))inviteContact(code);}
+     else if("invite".equals(action)){String code=o.optString("code");if(validInvite(code))inviteContact(code);}
+     else if("copy_invite".equals(action)){copyInvite(o.optString("code"));}
     }catch(Exception e){Toast.makeText(this,"Friend action unavailable",Toast.LENGTH_SHORT).show();}});
    });
    voice=new VoiceController(this);voice.attach(web);
@@ -98,7 +109,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.3-rc1)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.3-rc2)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
