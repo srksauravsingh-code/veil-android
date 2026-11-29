@@ -77,6 +77,8 @@ public class MainActivity extends Activity {
     if(!mainFrame||!trusted(origin.toString())||!trusted(view.getUrl()))return;
     runOnUiThread(()->{try{String raw=message.getData();if(raw==null||raw.length()>1000||isFinishing())return;JSONObject o=new JSONObject(raw);String action=o.optString("action");
      if("enable".equals(action)){String token=o.optString("token");if(token.matches("[a-f0-9]{64}"))new android.app.AlertDialog.Builder(this).setTitle("Enable friend notifications?").setMessage("VEIL checks unread messages periodically, including when the app is closed. Notifications contain no message text. Android may delay background delivery.").setNegativeButton("Cancel",null).setPositiveButton("Enable",(d,w)->enableFriendNotifications(token)).show();}
+     else if("disable".equals(action)){getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putBoolean("enabled",false).remove("token").remove("last_notified").apply();getSystemService(android.app.job.JobScheduler.class).cancel(FriendNotificationJob.JOB_ID);getSystemService(android.app.NotificationManager.class).cancel(7042);Toast.makeText(this,"Friend notifications disabled",Toast.LENGTH_SHORT).show();}
+     else if("settings".equals(action)){new android.app.AlertDialog.Builder(this).setTitle("Friend notification settings").setMessage("Delivery uses periodic checks. If notifications are blocked, enable them in Android settings.").setNegativeButton("Close",null).setNeutralButton("Android settings",(d,w)->{Intent i=new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());startActivity(i);}).setPositiveButton("Test notification",(d,w)->FriendNotificationJob.testNotification(this)).show();}
      else if("unread".equals(action)){FriendNotificationJob.notifyLatest(this,o.optString("latest"));}
      else if("invite".equals(action)){String code=o.optString("code");if(code.matches("[a-f0-9]{64}"))inviteContact(code);}
     }catch(Exception e){Toast.makeText(this,"Friend action unavailable",Toast.LENGTH_SHORT).show();}});
@@ -96,7 +98,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/3.0-rc1)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/3.0-rc2)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
