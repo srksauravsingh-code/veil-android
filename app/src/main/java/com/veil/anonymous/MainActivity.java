@@ -18,6 +18,22 @@ public class MainActivity extends Activity {
  private static final String HOST="veil-anonymous-chat-lemon.vercel.app";
  private static final String HOME="https://"+HOST+"/";
  private WebView web;
+ private String pendingInvite;
+ private String friendsScript(){try(java.io.InputStream in=getAssets().open("veil-friends.js");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);return out.toString("UTF-8");}catch(Exception e){return "";}}
+ private void enableFriendNotifications(String token){
+  getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putString("token",token).putBoolean("enabled",true).apply();
+  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},205);
+  else{FriendNotificationJob.schedule(this);if(!FriendNotificationJob.allowed(this))Toast.makeText(this,"Enable VEIL notifications in Android Settings.",Toast.LENGTH_LONG).show();}
+ }
+ private void inviteContact(String code){if(pendingInvite!=null)return;pendingInvite=code;
+  Intent picker=new Intent(Intent.ACTION_PICK,android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
+  try{startActivityForResult(picker,206);}catch(Exception e){pendingInvite=null;shareInvite(code,null);}
+ }
+ private void shareInvite(String code,String number){
+  String body="Join me on VEIL Friends (Android beta). In Friends > Enter friend invitation, paste this private code: "+code+" . Only share with the intended recipient. https://github.com/srksauravsingh-code/veil-android/actions";
+  try{Intent i;if(number!=null){i=new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",number,null));i.putExtra("sms_body",body);startActivity(i);}else{i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,body);startActivity(Intent.createChooser(i,"Invite a friend"));}}
+  catch(Exception e){Toast.makeText(this,"Invitation sharing unavailable. Copy the code instead.",Toast.LENGTH_LONG).show();}
+ }
  private VoiceController voice;
  private String communityScript(){try(java.io.InputStream in=getAssets().open("veil-community.js");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);return out.toString("UTF-8");}catch(Exception e){return "";}}
  private PermissionRequest pendingMic;
@@ -57,6 +73,14 @@ public class MainActivity extends Activity {
   callSupported=true;web.getSettings().setMediaPlaybackRequiresUserGesture(false);
   attachmentSupport=WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER);
   if(attachmentSupport){
+   WebViewCompat.addWebMessageListener(web,"VeilFriends",java.util.Collections.singleton("https://"+HOST),(view,message,origin,mainFrame,reply)->{
+    if(!mainFrame||!trusted(origin.toString())||!trusted(view.getUrl()))return;
+    runOnUiThread(()->{try{String raw=message.getData();if(raw==null||raw.length()>1000||isFinishing())return;JSONObject o=new JSONObject(raw);String action=o.optString("action");
+     if("enable".equals(action)){String token=o.optString("token");if(token.matches("[a-f0-9]{64}"))new android.app.AlertDialog.Builder(this).setTitle("Enable friend notifications?").setMessage("VEIL checks unread messages periodically, including when the app is closed. Notifications contain no message text. Android may delay background delivery.").setNegativeButton("Cancel",null).setPositiveButton("Enable",(d,w)->enableFriendNotifications(token)).show();}
+     else if("unread".equals(action)){FriendNotificationJob.notifyLatest(this,o.optString("latest"));}
+     else if("invite".equals(action)){String code=o.optString("code");if(code.matches("[a-f0-9]{64}"))inviteContact(code);}
+    }catch(Exception e){Toast.makeText(this,"Friend action unavailable",Toast.LENGTH_SHORT).show();}});
+   });
    voice=new VoiceController(this);voice.attach(web);
    WebViewCompat.addWebMessageListener(web,"VeilFileSave",java.util.Collections.singleton("https://"+HOST),(view,message,origin,mainFrame,reply)->{
     if(!mainFrame||!trusted(origin.toString())||!trusted(view.getUrl())||pendingSave!=null)return;
@@ -72,7 +96,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/2.0-rc2)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/3.0-rc1)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
@@ -91,7 +115,7 @@ public class MainActivity extends Activity {
   });
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){Uri u=r.getUrl();return !"https".equals(u.getScheme())||!HOST.equals(u.getHost());}
-   @Override public void onPageFinished(WebView v,String url){if(attachmentSupport&&trusted(url)){v.evaluateJavascript("(function(){if(window.__veilSavePatched)return;window.__veilSavePatched=true;const blobs=new Map(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=function(b){const u=create(b);if(b instanceof Blob&&b.size<=1900000&&blobs.size<8)blobs.set(u,b);return u;};URL.revokeObjectURL=function(u){blobs.delete(u);return revoke(u);};const old=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')&&/^VEIL-attachment[.](jpg|png|webp|pdf|txt)$/.test(this.download)){const name=this.download;Promise.resolve(blobs.get(this.href)).then(b=>{if(!b||b.size>1900000)throw Error('File unavailable');const reader=new FileReader();reader.onload=()=>VeilFileSave.postMessage(JSON.stringify({name,data:reader.result.split(',')[1]}));reader.readAsDataURL(b)}).catch(()=>alert('Unable to save attachment'));return;}return old.call(this);};})()",null);}if(voice!=null&&trusted(url))v.evaluateJavascript(voiceScript(),null);if(callSupported&&trusted(url))v.evaluateJavascript(callScript(),null);if(trusted(url))v.evaluateJavascript(communityScript(),null);if(!failed&&overlay!=null){overlay.animate().alpha(0f).setDuration(250).withEndAction(()->{if(!failed&&overlay!=null)overlay.setVisibility(View.GONE);}).start();}}
+   @Override public void onPageFinished(WebView v,String url){if(attachmentSupport&&trusted(url)){v.evaluateJavascript("(function(){if(window.__veilSavePatched)return;window.__veilSavePatched=true;const blobs=new Map(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=function(b){const u=create(b);if(b instanceof Blob&&b.size<=1900000&&blobs.size<8)blobs.set(u,b);return u;};URL.revokeObjectURL=function(u){blobs.delete(u);return revoke(u);};const old=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')&&/^VEIL-attachment[.](jpg|png|webp|pdf|txt)$/.test(this.download)){const name=this.download;Promise.resolve(blobs.get(this.href)).then(b=>{if(!b||b.size>1900000)throw Error('File unavailable');const reader=new FileReader();reader.onload=()=>VeilFileSave.postMessage(JSON.stringify({name,data:reader.result.split(',')[1]}));reader.readAsDataURL(b)}).catch(()=>alert('Unable to save attachment'));return;}return old.call(this);};})()",null);}if(voice!=null&&trusted(url))v.evaluateJavascript(voiceScript(),null);if(callSupported&&trusted(url))v.evaluateJavascript(callScript(),null);if(trusted(url)){v.evaluateJavascript(communityScript(),null);v.evaluateJavascript(friendsScript(),null);}if(!failed&&overlay!=null){overlay.animate().alpha(0f).setDuration(250).withEndAction(()->{if(!failed&&overlay!=null)overlay.setVisibility(View.GONE);}).start();}}
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())showError();}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){if(r.isForMainFrame())showError();}
   });
@@ -117,7 +141,7 @@ public class MainActivity extends Activity {
   CheckBox consent=new CheckBox(this);consent.setText("I have read the beta notices and agree to the rules and limitations.");consent.setTextColor(0xffF4F1FF);content.addView(consent);
   Button enter=new Button(this);enter.setText("Accept & enter VEIL");enter.setEnabled(false);content.addView(enter,new LinearLayout.LayoutParams(-1,-2));
   android.widget.CompoundButton.OnCheckedChangeListener listener=(button,checked)->enter.setEnabled(adult.isChecked()&&consent.isChecked());adult.setOnCheckedChangeListener(listener);consent.setOnCheckedChangeListener(listener);
-  enter.setOnClickListener(v->{if(adult.isChecked()&&consent.isChecked()){showSplash();web.loadUrl(HOME);}});
+  enter.setOnClickListener(v->{if(adult.isChecked()&&consent.isChecked()){showSplash();FriendNotificationJob.schedule(this);web.loadUrl(HOME);}});
   Button exit=new Button(this);exit.setText("Decline & exit");exit.setOnClickListener(v->finish());content.addView(exit,new LinearLayout.LayoutParams(-1,-2));
   overlay.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
  }
@@ -125,10 +149,11 @@ public class MainActivity extends Activity {
  private void showError(){if(isFinishing()||isDestroyed())return;failed=true;overlay.animate().cancel();overlay.setAlpha(1f);overlay.setVisibility(View.VISIBLE);overlay.removeAllViews();overlay.addView(label("Unable to connect",24,0xffF4F1FF));overlay.addView(label("Check your internet connection and try again.",16,0xffB5A0FF));Button retry=new Button(this);retry.setText("Retry");retry.setOnClickListener(v->{showSplash();web.loadUrl(HOME);});overlay.addView(retry);}
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
+  if(request==206){String code=pendingInvite;pendingInvite=null;if(code!=null&&result==RESULT_OK&&data!=null&&data.getData()!=null){String number=null;try(android.database.Cursor cursor=getContentResolver().query(data.getData(),new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER},null,null,null)){if(cursor!=null&&cursor.moveToFirst())number=cursor.getString(0);}catch(Exception ignored){}shareInvite(code,number);}return;}
   if(request==PICK){ValueCallback<Uri[]> cb=picker;picker=null;if(cb!=null)cb.onReceiveValue(result==RESULT_OK&&data!=null&&data.getData()!=null?new Uri[]{data.getData()}:null);}
   if(request==SAVE){byte[] bytes=pendingSave;pendingSave=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&bytes!=null){Uri uri=data.getData();new Thread(()->{boolean ok=false;try(OutputStream out=getContentResolver().openOutputStream(uri)){if(out!=null){out.write(bytes);ok=true;}}catch(Exception ignored){}final boolean success=ok;runOnUiThread(()->Toast.makeText(this,success?"Attachment saved":"Could not save attachment",Toast.LENGTH_SHORT).show());}).start();}}
  }
- @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==204){if(results.length>0)grantMic();else denyMic();}}
+ @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==205){if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)FriendNotificationJob.schedule(this);else getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putBoolean("enabled",false).remove("token").apply();}if(request==204){if(results.length>0)grantMic();else denyMic();}}
  @Override protected void onStop(){denyMic();if(web!=null)web.evaluateJavascript("if(window.__veilEndCall)window.__veilEndCall()",null);super.onStop();}
  @Override protected void onPause(){if(voice!=null)voice.discard();super.onPause();}
  @Override public void onDestroy(){denyMic();if(voice!=null)voice.discard();if(picker!=null){picker.onReceiveValue(null);picker=null;}pendingSave=null;if(web!=null){web.stopLoading();root.removeView(web);web.destroy();}super.onDestroy();}
