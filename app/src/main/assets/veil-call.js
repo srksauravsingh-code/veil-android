@@ -52,5 +52,5 @@ async function poll(){
 }
 const speaker=btn('Play call audio');speaker.onclick=()=>audio.play().catch(()=>{});panel.append(speaker);
 setInterval(poll,4000);new MutationObserver(()=>{if(chat.hidden){close('Conversation ended');enabled=false;view('Calls disabled');}}).observe(chat,{attributes:true,attributeFilter:['hidden']});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)window.__veilEndCall();});window.addEventListener('pagehide',()=>window.__veilEndCall());view('Calls disabled');
+window.addEventListener('pagehide',()=>window.__veilEndCall());view('Calls disabled');
 })();
