@@ -1,0 +1,42 @@
+name: Prepare unsigned VEIL release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Check JavaScript syntax
+        run: |
+          set -euo pipefail
+          for script in app/src/main/assets/*.js; do
+            node --check "$script"
+          done
+      - name: Compile unsigned release and lint
+        run: gradle assembleRelease lintRelease --no-daemon
+      - name: Package unsigned APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p unsigned-release
+          cp app/build/outputs/apk/release/app-release-unsigned.apk unsigned-release/VEIL-unsigned.apk
+          (cd unsigned-release && sha256sum VEIL-unsigned.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VEIL-UNSIGNED-DO-NOT-INSTALL
+          path: unsigned-release/
+          if-no-files-found: error
+          retention-days: 7
