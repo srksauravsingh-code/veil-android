@@ -95,9 +95,29 @@ public class MainActivity extends Activity {
   android.content.ClipboardManager manager=getSystemService(android.content.ClipboardManager.class);if(manager!=null)manager.setPrimaryClip(clip);
   if(Build.VERSION.SDK_INT<33)Toast.makeText(this,"Private invitation copied",Toast.LENGTH_SHORT).show();
  }
+ private void pasteInvite(androidx.webkit.JavaScriptReplyProxy reply){
+  String code="";
+  try{
+   android.content.ClipboardManager manager=getSystemService(android.content.ClipboardManager.class);
+   android.content.ClipData clip=manager==null?null:manager.getPrimaryClip();
+   if(clip!=null&&clip.getItemCount()>0){
+    CharSequence text=clip.getItemAt(0).getText();
+    if(text!=null&&text.length()<=1000){
+     String raw=text.toString().trim();
+     String candidate=raw.replaceAll("[\\s-]","").toLowerCase(java.util.Locale.ROOT);
+     if(validInvite(candidate))code=candidate;
+     else{
+      java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?im)^\\s*(?:private invitation )?(?:PIN|code):[ \\t]*([^\\r\\n]+)$").matcher(raw);
+      if(m.find()){candidate=m.group(1).trim().replaceAll("[\\s-]","").toLowerCase(java.util.Locale.ROOT);if(validInvite(candidate))code=candidate;}
+     }
+    }
+   }
+  }catch(Exception ignored){}
+  try{reply.postMessage(new JSONObject().put("action","invitation_pasted").put("code",code).toString());}catch(Exception ignored){}
+ }
  private void shareInvite(String code,String number){
   if(!validInvite(code))return;
-  String body="Join me on VEIL Messenger.\n\nPrivate invitation "+(code.matches("[0-9]{24}")?"PIN: ":"code: ")+formatInvite(code)+"\n\nOpen VEIL > Chats > Menu > Enter invitation PIN. Single use. Keep this invitation private.";
+  String body="Join me on VEIL!\nPIN: "+formatInvite(code)+"\nCopy this message, open VEIL and tap Join with PIN > Paste invitation. Keep it private.";
   try{Intent i;if(number!=null){i=new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",number,null));i.putExtra("sms_body",body);startActivity(i);}else{i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,body);startActivity(Intent.createChooser(i,"Invite a friend"));}}
   catch(Exception e){Toast.makeText(this,"Invitation sharing unavailable. Copy the code instead.",Toast.LENGTH_LONG).show();}
  }
@@ -152,6 +172,8 @@ public class MainActivity extends Activity {
      else if("unread".equals(action)){FriendNotificationJob.notifyLatest(this,o.optString("latest"));}
      else if("invite".equals(action)){String code=o.optString("code");if(validInvite(code))inviteContact(code);}
      else if("copy_invite".equals(action)){copyInvite(o.optString("code"));}
+     else if("share_invite".equals(action)){shareInvite(o.optString("code"),null);}
+     else if("paste_invite".equals(action)){pasteInvite(reply);}
      else if("pick_contact".equals(action)){pickContact(o.optString("request"),reply);}
      else if("invite_selected".equals(action)){inviteSelected(o.optString("code"),o.optString("request"));}
     }catch(Exception e){Toast.makeText(this,"Friend action unavailable",Toast.LENGTH_SHORT).show();}});
@@ -171,7 +193,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.7-rc1)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.8-rc1)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
