@@ -1,0 +1,18 @@
+# Android and Gradle build outputs
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+# Never commit release keys or credentials
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+.env
+.env.*
+release/
