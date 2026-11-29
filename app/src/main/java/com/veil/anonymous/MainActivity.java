@@ -1,5 +1,11 @@
 package com.veil.anonymous;
 import android.app.Activity;
+import android.content.Intent;
+import android.util.Base64;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import org.json.JSONObject;
+import java.io.OutputStream;
 import android.os.Bundle;
 import android.os.Build;
 import android.webkit.*;
@@ -15,6 +21,12 @@ public class MainActivity extends Activity {
  private LinearLayout overlay;
  private FrameLayout root;
  private boolean failed=false;
+ private boolean attachmentSupport=false;
+ private ValueCallback<Uri[]> picker;
+ private byte[] pendingSave;
+ private static final int PICK=101,SAVE=102;
+ private boolean trusted(String url){try{Uri u=Uri.parse(url);return "https".equals(u.getScheme())&&HOST.equals(u.getHost())&&(u.getPort()==-1||u.getPort()==443);}catch(Exception e){return false;}}
+
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private TextView label(String text,int size,int color){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.CENTER);return t;}
  @Override public void onCreate(Bundle b){
@@ -23,9 +35,36 @@ public class MainActivity extends Activity {
   if(Build.VERSION.SDK_INT>=35){root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(i.left,i.top,i.right,i.bottom);return insets;});}
   web=new WebView(this);web.setBackgroundColor(0xff101018);root.addView(web,new FrameLayout.LayoutParams(-1,-1));
   web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+  attachmentSupport=WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER);
+  if(attachmentSupport){
+   WebViewCompat.addWebMessageListener(web,"VeilFileSave",java.util.Collections.singleton("https://"+HOST),(view,message,origin,mainFrame,reply)->{
+    if(!mainFrame||!trusted(origin.toString())||!trusted(view.getUrl())||pendingSave!=null)return;
+    try{
+     String raw=message.getData();if(raw==null||raw.length()>2700000)return;
+     JSONObject obj=new JSONObject(raw);String name=obj.getString("name"),data=obj.getString("data");
+     if(!name.matches("VEIL-attachment[.](jpg|png|webp|pdf|txt)")||data.length()>2600000)return;
+     byte[] bytes=Base64.decode(data,Base64.DEFAULT);if(bytes.length>1900000)return;
+     new android.app.AlertDialog.Builder(this).setTitle("Save attachment?").setMessage("Choose where to save "+name+". Only open files you trust.").setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{
+      if(pendingSave!=null)return;pendingSave=bytes;
+      Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/octet-stream");i.putExtra(Intent.EXTRA_TITLE,name);
+      try{startActivityForResult(i,SAVE);}catch(Exception e){pendingSave=null;Toast.makeText(this,"File saving unavailable",Toast.LENGTH_SHORT).show();}
+     }).show();
+    }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
+   });
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/1.2)"));
+  }
+  web.setWebChromeClient(new WebChromeClient(){
+   @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams params){
+    if(!attachmentSupport||!trusted(v.getUrl()))return false;
+    if(picker!=null)picker.onReceiveValue(null);picker=cb;
+    Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");
+    i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png","image/webp","application/pdf","text/plain"});
+    try{startActivityForResult(i,PICK);}catch(Exception e){picker=null;cb.onReceiveValue(null);}return true;
+   }
+  });
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){Uri u=r.getUrl();return !"https".equals(u.getScheme())||!HOST.equals(u.getHost());}
-   @Override public void onPageFinished(WebView v,String url){if(!failed&&overlay!=null){overlay.animate().alpha(0f).setDuration(250).withEndAction(()->{if(!failed&&overlay!=null)overlay.setVisibility(View.GONE);}).start();}}
+   @Override public void onPageFinished(WebView v,String url){if(attachmentSupport&&trusted(url)){v.evaluateJavascript("(function(){if(window.__veilSavePatched)return;window.__veilSavePatched=true;const old=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')&&/^VEIL-attachment[.](jpg|png|webp|pdf|txt)$/.test(this.download)){const name=this.download;fetch(this.href).then(r=>r.blob()).then(b=>{if(b.size>1900000)throw Error('File too large');const reader=new FileReader();reader.onload=()=>VeilFileSave.postMessage(JSON.stringify({name,data:reader.result.split(',')[1]}));reader.readAsDataURL(b)}).catch(()=>alert('Unable to save attachment'));return;}return old.call(this);};})()",null);}if(!failed&&overlay!=null){overlay.animate().alpha(0f).setDuration(250).withEndAction(()->{if(!failed&&overlay!=null)overlay.setVisibility(View.GONE);}).start();}}
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())showError();}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){if(r.isForMainFrame())showError();}
   });
@@ -33,5 +72,10 @@ public class MainActivity extends Activity {
  }
  private void showSplash(){failed=false;overlay.animate().cancel();overlay.setAlpha(1f);overlay.setVisibility(View.VISIBLE);overlay.removeAllViews();ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.veil_logo);overlay.addView(logo,new LinearLayout.LayoutParams(dp(108),dp(108)));TextView name=label("V E I L",30,0xffB5A0FF);name.setTypeface(null,Typeface.BOLD);overlay.addView(name);overlay.addView(label("Beyond Identity",16,0xffF4F1FF));ProgressBar progress=new ProgressBar(this);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(36),dp(36));p.topMargin=dp(24);overlay.addView(progress,p);}
  private void showError(){if(isFinishing()||isDestroyed())return;failed=true;overlay.animate().cancel();overlay.setAlpha(1f);overlay.setVisibility(View.VISIBLE);overlay.removeAllViews();overlay.addView(label("Unable to connect",24,0xffF4F1FF));overlay.addView(label("Check your internet connection and try again.",16,0xffB5A0FF));Button retry=new Button(this);retry.setText("Retry");retry.setOnClickListener(v->{showSplash();web.loadUrl(HOME);});overlay.addView(retry);}
- @Override public void onDestroy(){if(web!=null){web.stopLoading();root.removeView(web);web.destroy();}super.onDestroy();}
+ @Override protected void onActivityResult(int request,int result,Intent data){
+  super.onActivityResult(request,result,data);
+  if(request==PICK){ValueCallback<Uri[]> cb=picker;picker=null;if(cb!=null)cb.onReceiveValue(result==RESULT_OK&&data!=null&&data.getData()!=null?new Uri[]{data.getData()}:null);}
+  if(request==SAVE){byte[] bytes=pendingSave;pendingSave=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&bytes!=null){Uri uri=data.getData();new Thread(()->{boolean ok=false;try(OutputStream out=getContentResolver().openOutputStream(uri)){if(out!=null){out.write(bytes);ok=true;}}catch(Exception ignored){}final boolean success=ok;runOnUiThread(()->Toast.makeText(this,success?"Attachment saved":"Could not save attachment",Toast.LENGTH_SHORT).show());}).start();}}
+ }
+ @Override public void onDestroy(){if(picker!=null){picker.onReceiveValue(null);picker=null;}pendingSave=null;if(web!=null){web.stopLoading();root.removeView(web);web.destroy();}super.onDestroy();}
 }
