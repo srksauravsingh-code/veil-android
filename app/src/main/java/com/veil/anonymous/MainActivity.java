@@ -98,7 +98,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/3.0-rc6)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.0-rc1)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
