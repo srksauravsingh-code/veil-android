@@ -19,13 +19,18 @@ public class MainActivity extends Activity {
  private static final String HOME="https://"+HOST+"/";
  private WebView web;
  private String pendingInvite;
+ private boolean openChatsPending=false, entryAccepted=false;
+ private void consumeNotificationIntent(Intent intent){if(intent!=null&&FriendNotificationJob.OPEN_CHATS.equals(intent.getAction())){openChatsPending=true;intent.setAction(null);}}
+ private void openNotificationChats(){if(!entryAccepted||!openChatsPending||web==null||!trusted(web.getUrl()))return;web.evaluateJavascript("Boolean(window.__veilOpenNotificationChats&&window.__veilOpenNotificationChats())",result->{if("true".equals(result))openChatsPending=false;});}
+ @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);consumeNotificationIntent(intent);openNotificationChats();}
+
  private androidx.webkit.JavaScriptReplyProxy contactReply;
  private String contactRequest, selectedContactId, selectedContactNumber;
  private long selectedContactUntil;
  private String friendsScript(){try(java.io.InputStream in=getAssets().open("veil-friends.js");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);return out.toString("UTF-8");}catch(Exception e){return "";}}
  private static final String NOTIFICATION_CHOICE="notification_onboarding_choice";
  private android.content.SharedPreferences notificationPrefs(){return getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE);}
- private void loadMessenger(){showSplash();FriendNotificationJob.schedule(this);FriendPushService.sync(this);web.loadUrl(HOME);}
+ private void loadMessenger(){entryAccepted=true;showSplash();FriendNotificationJob.schedule(this);FriendPushService.sync(this);web.loadUrl(HOME);}
  private void notifyFirstLaunch(){
   android.content.SharedPreferences prefs=notificationPrefs();
   if(prefs.getBoolean("enabled",false)||prefs.getInt(NOTIFICATION_CHOICE,0)!=0){loadMessenger();return;}
@@ -42,6 +47,12 @@ public class MainActivity extends Activity {
   if(!token.matches("[a-f0-9]{64}")||!FriendNotificationJob.allowed(this)||(!notificationPrefs().getBoolean("enabled",false)&&notificationPrefs().getInt(NOTIFICATION_CHOICE,0)!=1))return;
   android.content.SharedPreferences p=notificationPrefs();
   if(!token.equals(p.getString("token",""))||!p.getBoolean("enabled",false)){p.edit().putString("token",token).putBoolean("enabled",true).putBoolean("push_opt_in",true).putInt(NOTIFICATION_CHOICE,1).apply();FriendNotificationJob.schedule(this);FriendPushService.sync(this);}
+ }
+ private void showNotificationSettings(){
+  android.content.SharedPreferences p=notificationPrefs();
+  boolean permitted=FriendNotificationJob.allowed(this),enabled=p.getBoolean("enabled",false),registered=p.getBoolean("push_registered",false),delivery=p.getBoolean("push_delivery",false);
+  String state=!permitted?"Android notification permission: blocked":!enabled?"VEIL message notifications: off":registered&&delivery?"Firebase push: registered (delivery enabled)":registered?"Firebase push: registered (server delivery pending)":"Firebase push: registration pending; periodic checks available.";
+  new android.app.AlertDialog.Builder(this).setTitle("Notifications").setMessage(state+"\n\nThe local test checks Android notifications only, not remote message delivery.").setNegativeButton("Close",null).setNeutralButton("Android settings",(d,w)->{Intent i=new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());startActivity(i);}).setPositiveButton("Test notification",(d,w)->FriendNotificationJob.testNotification(this)).setItems(new String[]{"Retry Firebase registration"},(d,w)->{if(enabled&&permitted){FriendPushService.sync(this);Toast.makeText(this,"Registration retry requested",Toast.LENGTH_SHORT).show();}else Toast.makeText(this,"Enable message notifications first",Toast.LENGTH_SHORT).show();}).show();
  }
  private void enableFriendNotifications(String token){
   getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putString("token",token).putBoolean("enabled",true).putBoolean("push_opt_in",true).putInt(NOTIFICATION_CHOICE,1).apply();
@@ -114,7 +125,7 @@ public class MainActivity extends Activity {
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private TextView label(String text,int size,int color){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.CENTER);return t;}
  @Override public void onCreate(Bundle b){
-  super.onCreate(b);
+  super.onCreate(b);consumeNotificationIntent(getIntent());
   root=new FrameLayout(this);root.setBackgroundColor(0xff101018);
   if(Build.VERSION.SDK_INT>=35){root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(i.left,i.top,i.right,i.bottom);return insets;});}
   web=new WebView(this);web.setBackgroundColor(0xff101018);root.addView(web,new FrameLayout.LayoutParams(-1,-1));
@@ -129,7 +140,7 @@ public class MainActivity extends Activity {
      else if("notification_ready".equals(action)){notificationReady(reply);}
      else if("notification_bind".equals(action)){bindStartupNotifications(o.optString("token"));}
      else if("disable".equals(action)){FriendPushService.disable(this,getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getString("token",""));getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putBoolean("enabled",false).putInt(NOTIFICATION_CHOICE,2).remove("token").remove("last_notified").apply();getSystemService(android.app.job.JobScheduler.class).cancel(FriendNotificationJob.JOB_ID);getSystemService(android.app.NotificationManager.class).cancel(7042);Toast.makeText(this,"Friend notifications disabled",Toast.LENGTH_SHORT).show();}
-     else if("settings".equals(action)){new android.app.AlertDialog.Builder(this).setTitle("Friend notification settings").setMessage(""+(getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getBoolean("push_registered",false)?(getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getBoolean("push_delivery",false)?"Push registered; delivery enabled by server.":"Firebase token registered; server delivery pending."):"Periodic checks; enable notifications to register Firebase push.")+" If notifications are blocked, enable them in Android settings.").setNegativeButton("Close",null).setNeutralButton("Android settings",(d,w)->{Intent i=new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());startActivity(i);}).setPositiveButton("Test notification",(d,w)->FriendNotificationJob.testNotification(this)).show();}
+     else if("settings".equals(action)){showNotificationSettings();}
      else if("unread".equals(action)){FriendNotificationJob.notifyLatest(this,o.optString("latest"));}
      else if("invite".equals(action)){String code=o.optString("code");if(validInvite(code))inviteContact(code);}
      else if("copy_invite".equals(action)){copyInvite(o.optString("code"));}
@@ -152,7 +163,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.5-rc2)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.6-rc1)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
@@ -171,7 +182,7 @@ public class MainActivity extends Activity {
   });
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){Uri u=r.getUrl();return !"https".equals(u.getScheme())||!HOST.equals(u.getHost());}
-   @Override public void onPageFinished(WebView v,String url){if(attachmentSupport&&trusted(url)){v.evaluateJavascript("(function(){if(window.__veilSavePatched)return;window.__veilSavePatched=true;const blobs=new Map(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=function(b){const u=create(b);if(b instanceof Blob&&b.size<=1900000&&blobs.size<8)blobs.set(u,b);return u;};URL.revokeObjectURL=function(u){blobs.delete(u);return revoke(u);};const old=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')&&/^VEIL-attachment[.](jpg|png|webp|pdf|txt|mp4)$/.test(this.download)){const name=this.download;Promise.resolve(blobs.get(this.href)).then(b=>{if(!b||b.size>1900000)throw Error('File unavailable');const reader=new FileReader();reader.onload=()=>VeilFileSave.postMessage(JSON.stringify({name,data:reader.result.split(',')[1]}));reader.readAsDataURL(b)}).catch(()=>alert('Unable to save attachment'));return;}return old.call(this);};})()",null);}if(voice!=null&&trusted(url))v.evaluateJavascript(voiceScript(),null);if(callSupported&&trusted(url))v.evaluateJavascript(callScript(),null);if(trusted(url)){v.evaluateJavascript(communityScript(),null);v.evaluateJavascript(friendsScript(),null);}if(!failed&&overlay!=null){overlay.animate().alpha(0f).setDuration(250).withEndAction(()->{if(!failed&&overlay!=null)overlay.setVisibility(View.GONE);}).start();}}
+   @Override public void onPageFinished(WebView v,String url){if(attachmentSupport&&trusted(url)){v.evaluateJavascript("(function(){if(window.__veilSavePatched)return;window.__veilSavePatched=true;const blobs=new Map(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=function(b){const u=create(b);if(b instanceof Blob&&b.size<=1900000&&blobs.size<8)blobs.set(u,b);return u;};URL.revokeObjectURL=function(u){blobs.delete(u);return revoke(u);};const old=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')&&/^VEIL-attachment[.](jpg|png|webp|pdf|txt|mp4)$/.test(this.download)){const name=this.download;Promise.resolve(blobs.get(this.href)).then(b=>{if(!b||b.size>1900000)throw Error('File unavailable');const reader=new FileReader();reader.onload=()=>VeilFileSave.postMessage(JSON.stringify({name,data:reader.result.split(',')[1]}));reader.readAsDataURL(b)}).catch(()=>alert('Unable to save attachment'));return;}return old.call(this);};})()",null);}if(voice!=null&&trusted(url))v.evaluateJavascript(voiceScript(),null);if(callSupported&&trusted(url))v.evaluateJavascript(callScript(),null);if(trusted(url)){v.evaluateJavascript(communityScript(),null);v.evaluateJavascript(friendsScript(),result->openNotificationChats());}if(!failed&&overlay!=null){overlay.animate().alpha(0f).setDuration(250).withEndAction(()->{if(!failed&&overlay!=null)overlay.setVisibility(View.GONE);}).start();}}
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())showError();}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){if(r.isForMainFrame())showError();}
   });
