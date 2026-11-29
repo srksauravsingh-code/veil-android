@@ -19,6 +19,9 @@ public class MainActivity extends Activity {
  private static final String HOME="https://"+HOST+"/";
  private WebView web;
  private String pendingInvite;
+ private androidx.webkit.JavaScriptReplyProxy contactReply;
+ private String contactRequest, selectedContactId, selectedContactNumber;
+ private long selectedContactUntil;
  private String friendsScript(){try(java.io.InputStream in=getAssets().open("veil-friends.js");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);return out.toString("UTF-8");}catch(Exception e){return "";}}
  private void enableFriendNotifications(String token){
   getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putString("token",token).putBoolean("enabled",true).putBoolean("push_opt_in",true).apply();
@@ -28,6 +31,22 @@ public class MainActivity extends Activity {
  private void inviteContact(String code){if(pendingInvite!=null)return;pendingInvite=code;
   Intent picker=new Intent(Intent.ACTION_PICK,android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
   try{startActivityForResult(picker,206);}catch(Exception e){pendingInvite=null;shareInvite(code,null);}
+ }
+ private void contactResult(String request,androidx.webkit.JavaScriptReplyProxy reply,String name,boolean selected){
+  if(reply==null||web==null||!trusted(web.getUrl())||isFinishing())return;
+  try{reply.postMessage(new JSONObject().put("action","contact_result").put("request",request).put("selected",selected).put("name",name==null?"":name).toString());}catch(Exception ignored){}
+ }
+ private void pickContact(String request,androidx.webkit.JavaScriptReplyProxy reply){
+  if(contactReply!=null||request==null||!request.matches("[a-f0-9]{32}"))return;
+  selectedContactId=selectedContactNumber=null;selectedContactUntil=0;contactRequest=request;contactReply=reply;
+  Intent i=new Intent(Intent.ACTION_PICK,android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
+  try{startActivityForResult(i,207);}catch(Exception e){contactReply=null;contactRequest=null;contactResult(request,reply,"",false);}
+ }
+ private void inviteSelected(String code,String id){
+  if(!validInvite(code))return;
+  if(id!=null&&id.equals(selectedContactId)&&selectedContactNumber!=null&&android.os.SystemClock.elapsedRealtime()<selectedContactUntil){
+   String number=selectedContactNumber;selectedContactId=selectedContactNumber=null;selectedContactUntil=0;shareInvite(code,number);
+  }else inviteContact(code);
  }
  private static boolean validInvite(String code){return code!=null&&code.matches("(?:[0-9]{24}|[a-f0-9]{64})");}
  private static String formatInvite(String code){return code.matches("[0-9]{24}")?code.replaceAll("(.{4})(?!$)","$1 "):code;}
@@ -92,6 +111,8 @@ public class MainActivity extends Activity {
      else if("unread".equals(action)){FriendNotificationJob.notifyLatest(this,o.optString("latest"));}
      else if("invite".equals(action)){String code=o.optString("code");if(validInvite(code))inviteContact(code);}
      else if("copy_invite".equals(action)){copyInvite(o.optString("code"));}
+     else if("pick_contact".equals(action)){pickContact(o.optString("request"),reply);}
+     else if("invite_selected".equals(action)){inviteSelected(o.optString("code"),o.optString("request"));}
     }catch(Exception e){Toast.makeText(this,"Friend action unavailable",Toast.LENGTH_SHORT).show();}});
    });
    voice=new VoiceController(this);voice.attach(web);
@@ -109,7 +130,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.3-rc2)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.4-rc2)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
@@ -162,6 +183,21 @@ public class MainActivity extends Activity {
  private void showError(){if(isFinishing()||isDestroyed())return;failed=true;overlay.animate().cancel();overlay.setAlpha(1f);overlay.setVisibility(View.VISIBLE);overlay.removeAllViews();overlay.addView(label("Unable to connect",24,0xffF4F1FF));overlay.addView(label("Check your internet connection and try again.",16,0xffB5A0FF));Button retry=new Button(this);retry.setText("Retry");retry.setOnClickListener(v->{showSplash();web.loadUrl(HOME);});overlay.addView(retry);}
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
+  if(request==207){
+   String id=contactRequest;androidx.webkit.JavaScriptReplyProxy reply=contactReply;contactRequest=null;contactReply=null;
+   String name=null,number=null;
+   if(result==RESULT_OK&&data!=null&&data.getData()!=null&&"content".equals(data.getData().getScheme())){
+    try(android.database.Cursor cursor=getContentResolver().query(data.getData(),new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER},null,null,null)){
+     if(cursor!=null&&cursor.moveToFirst()){name=cursor.getString(0);number=cursor.getString(1);}
+    }catch(Exception ignored){}
+   }
+   if(number!=null&&!number.trim().isEmpty()&&number.length()<=80&&id!=null){
+    selectedContactId=id;selectedContactNumber=number;selectedContactUntil=android.os.SystemClock.elapsedRealtime()+10*60*1000L;
+    if(name==null||name.trim().isEmpty())name="Friend";
+    contactResult(id,reply,name.trim().substring(0,Math.min(60,name.trim().length())),true);
+   }else contactResult(id,reply,"",false);
+   return;
+  }
   if(request==206){String code=pendingInvite;pendingInvite=null;if(code!=null&&result==RESULT_OK&&data!=null&&data.getData()!=null){String number=null;try(android.database.Cursor cursor=getContentResolver().query(data.getData(),new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER},null,null,null)){if(cursor!=null&&cursor.moveToFirst())number=cursor.getString(0);}catch(Exception ignored){}shareInvite(code,number);}return;}
   if(request==PICK){ValueCallback<Uri[]> cb=picker;picker=null;if(cb!=null)cb.onReceiveValue(result==RESULT_OK&&data!=null&&data.getData()!=null?new Uri[]{data.getData()}:null);}
   if(request==SAVE){byte[] bytes=pendingSave;pendingSave=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&bytes!=null){Uri uri=data.getData();new Thread(()->{boolean ok=false;try(OutputStream out=getContentResolver().openOutputStream(uri)){if(out!=null){out.write(bytes);ok=true;}}catch(Exception ignored){}final boolean success=ok;runOnUiThread(()->Toast.makeText(this,success?"Attachment saved":"Could not save attachment",Toast.LENGTH_SHORT).show());}).start();}}
@@ -175,5 +211,5 @@ public class MainActivity extends Activity {
  }
  @Override protected void onStop(){denyMic();if(web!=null)web.evaluateJavascript("if(window.__veilEndCall)window.__veilEndCall();if(window.__veilEndFriendCall)window.__veilEndFriendCall()",null);super.onStop();}
  @Override protected void onPause(){if(voice!=null)voice.discard();super.onPause();}
- @Override public void onDestroy(){denyMic();if(voice!=null)voice.discard();if(picker!=null){picker.onReceiveValue(null);picker=null;}pendingSave=null;if(web!=null){web.stopLoading();root.removeView(web);web.destroy();}super.onDestroy();}
+ @Override public void onDestroy(){contactReply=null;contactRequest=selectedContactId=selectedContactNumber=null;denyMic();if(voice!=null)voice.discard();if(picker!=null){picker.onReceiveValue(null);picker=null;}pendingSave=null;if(web!=null){web.stopLoading();root.removeView(web);web.destroy();}super.onDestroy();}
 }
