@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1048538895084",
+    "project_id": "veil-messenger-b19c6",
+    "storage_bucket": "veil-messenger-b19c6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1048538895084:android:bec7af18ed625f6cd48bc9",
+        "android_client_info": {
+          "package_name": "com.veil.anonymous"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDlWhRag_AHNiunM__J_k9Qp44bS-TjCM0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
