@@ -11,6 +11,7 @@ public class FriendNotificationJob extends JobService {
  static final int JOB_ID=7041;
  static final String PREFS="veil_friend_notifications";
  static final String CHANNEL="veil_friends";
+ static final String OPEN_CHATS="com.veil.anonymous.OPEN_CHATS";
  static boolean allowed(Context c){return c.getSystemService(NotificationManager.class).areNotificationsEnabled()&&(Build.VERSION.SDK_INT<33||c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED);}
  static void schedule(Context c){
   if(!allowed(c)||!c.getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean("enabled",false))return;
@@ -24,7 +25,7 @@ public class FriendNotificationJob extends JobService {
   try{long id=Long.parseLong(value);if(id<=0||id<=p.getLong("last_notified",0))return;
    NotificationManager nm=c.getSystemService(NotificationManager.class);
    nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Friend messages",NotificationManager.IMPORTANCE_DEFAULT));
-   Intent open=new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+   Intent open=new Intent(c,MainActivity.class).setAction(OPEN_CHATS).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
    PendingIntent intent=PendingIntent.getActivity(c,0,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
    Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_email).setContentTitle("VEIL").setContentText("You have a new friend message").setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(intent).build();
    nm.notify(7042,n);p.edit().putLong("last_notified",id).apply();
@@ -35,7 +36,8 @@ public class FriendNotificationJob extends JobService {
   NotificationManager nm=c.getSystemService(NotificationManager.class);
   nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Friend messages",NotificationManager.IMPORTANCE_DEFAULT));
   if(nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){android.widget.Toast.makeText(c,"Friend messages channel is disabled.",android.widget.Toast.LENGTH_LONG).show();return;}
-  Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_email).setContentTitle("VEIL notification test").setContentText("Android notification channel is working.").setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
+  PendingIntent open=PendingIntent.getActivity(c,1,new Intent(c,MainActivity.class).setAction(OPEN_CHATS).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+  Notification n=new Notification.Builder(c,CHANNEL).setContentIntent(open).setSmallIcon(android.R.drawable.ic_dialog_email).setContentTitle("VEIL notification test").setContentText("Android notification channel is working.").setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
   nm.notify(7043,n);
  }
  private volatile boolean stopped;
