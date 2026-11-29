@@ -23,8 +23,28 @@ public class MainActivity extends Activity {
  private String contactRequest, selectedContactId, selectedContactNumber;
  private long selectedContactUntil;
  private String friendsScript(){try(java.io.InputStream in=getAssets().open("veil-friends.js");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);return out.toString("UTF-8");}catch(Exception e){return "";}}
+ private static final String NOTIFICATION_CHOICE="notification_onboarding_choice";
+ private android.content.SharedPreferences notificationPrefs(){return getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE);}
+ private void loadMessenger(){showSplash();FriendNotificationJob.schedule(this);FriendPushService.sync(this);web.loadUrl(HOME);}
+ private void notifyFirstLaunch(){
+  android.content.SharedPreferences prefs=notificationPrefs();
+  if(prefs.getBoolean("enabled",false)||prefs.getInt(NOTIFICATION_CHOICE,0)!=0){loadMessenger();return;}
+  new android.app.AlertDialog.Builder(this).setTitle("Enable VEIL notifications?").setMessage("Get an alert when a friend sends you a message, even when VEIL is in the background. Google Firebase receives a device registration token, not your message text. You can change this anytime in VEIL settings.")
+   .setPositiveButton("Enable",(d,w)->{prefs.edit().putInt(NOTIFICATION_CHOICE,1).apply();loadMessenger();if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},205);else if(!FriendNotificationJob.allowed(this))Toast.makeText(this,"You can allow notifications in Android Settings.",Toast.LENGTH_LONG).show();})
+   .setNegativeButton("Not now",(d,w)->{prefs.edit().putInt(NOTIFICATION_CHOICE,2).apply();loadMessenger();}).setCancelable(false).show();
+ }
+ private void notificationReady(androidx.webkit.JavaScriptReplyProxy reply){
+  if(!notificationPrefs().getBoolean("enabled",false)&&notificationPrefs().getInt(NOTIFICATION_CHOICE,0)!=1)return;
+  if(!FriendNotificationJob.allowed(this))return;
+  try{reply.postMessage(new JSONObject().put("action","notification_setup").put("enabled",true).toString());}catch(Exception ignored){}
+ }
+ private void bindStartupNotifications(String token){
+  if(!token.matches("[a-f0-9]{64}")||!FriendNotificationJob.allowed(this)||(!notificationPrefs().getBoolean("enabled",false)&&notificationPrefs().getInt(NOTIFICATION_CHOICE,0)!=1))return;
+  android.content.SharedPreferences p=notificationPrefs();
+  if(!token.equals(p.getString("token",""))||!p.getBoolean("enabled",false)){p.edit().putString("token",token).putBoolean("enabled",true).putBoolean("push_opt_in",true).putInt(NOTIFICATION_CHOICE,1).apply();FriendNotificationJob.schedule(this);FriendPushService.sync(this);}
+ }
  private void enableFriendNotifications(String token){
-  getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putString("token",token).putBoolean("enabled",true).putBoolean("push_opt_in",true).apply();
+  getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putString("token",token).putBoolean("enabled",true).putBoolean("push_opt_in",true).putInt(NOTIFICATION_CHOICE,1).apply();
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},205);
   else{FriendNotificationJob.schedule(this);FriendPushService.sync(this);if(!FriendNotificationJob.allowed(this))Toast.makeText(this,"Enable VEIL notifications in Android Settings.",Toast.LENGTH_LONG).show();}
  }
@@ -106,7 +126,9 @@ public class MainActivity extends Activity {
     if(!mainFrame||!trusted(origin.toString())||!trusted(view.getUrl()))return;
     runOnUiThread(()->{try{String raw=message.getData();if(raw==null||raw.length()>1000||isFinishing())return;JSONObject o=new JSONObject(raw);String action=o.optString("action");
      if("enable".equals(action)){String token=o.optString("token");if(token.matches("[a-f0-9]{64}"))new android.app.AlertDialog.Builder(this).setTitle("Enable friend notifications?").setMessage("Allow VEIL to register a Firebase Cloud Messaging device token with Google and the VEIL server. Generic notifications contain no message text. Until server delivery is enabled, VEIL checks unread messages periodically. Android may delay delivery.").setNegativeButton("Cancel",null).setPositiveButton("Enable",(d,w)->enableFriendNotifications(token)).show();}
-     else if("disable".equals(action)){FriendPushService.disable(this,getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getString("token",""));getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putBoolean("enabled",false).remove("token").remove("last_notified").apply();getSystemService(android.app.job.JobScheduler.class).cancel(FriendNotificationJob.JOB_ID);getSystemService(android.app.NotificationManager.class).cancel(7042);Toast.makeText(this,"Friend notifications disabled",Toast.LENGTH_SHORT).show();}
+     else if("notification_ready".equals(action)){notificationReady(reply);}
+     else if("notification_bind".equals(action)){bindStartupNotifications(o.optString("token"));}
+     else if("disable".equals(action)){FriendPushService.disable(this,getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getString("token",""));getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putBoolean("enabled",false).putInt(NOTIFICATION_CHOICE,2).remove("token").remove("last_notified").apply();getSystemService(android.app.job.JobScheduler.class).cancel(FriendNotificationJob.JOB_ID);getSystemService(android.app.NotificationManager.class).cancel(7042);Toast.makeText(this,"Friend notifications disabled",Toast.LENGTH_SHORT).show();}
      else if("settings".equals(action)){new android.app.AlertDialog.Builder(this).setTitle("Friend notification settings").setMessage(""+(getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getBoolean("push_registered",false)?(getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getBoolean("push_delivery",false)?"Push registered; delivery enabled by server.":"Firebase token registered; server delivery pending."):"Periodic checks; enable notifications to register Firebase push.")+" If notifications are blocked, enable them in Android settings.").setNegativeButton("Close",null).setNeutralButton("Android settings",(d,w)->{Intent i=new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());startActivity(i);}).setPositiveButton("Test notification",(d,w)->FriendNotificationJob.testNotification(this)).show();}
      else if("unread".equals(action)){FriendNotificationJob.notifyLatest(this,o.optString("latest"));}
      else if("invite".equals(action)){String code=o.optString("code");if(validInvite(code))inviteContact(code);}
@@ -130,7 +152,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.4-rc2)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.5-rc2)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
@@ -175,7 +197,7 @@ public class MainActivity extends Activity {
   CheckBox consent=new CheckBox(this);consent.setText("I have read the beta notices and agree to the rules and limitations.");consent.setTextColor(0xffF4F1FF);content.addView(consent);
   Button enter=new Button(this);enter.setText("Accept & enter VEIL");enter.setEnabled(false);content.addView(enter,new LinearLayout.LayoutParams(-1,-2));
   android.widget.CompoundButton.OnCheckedChangeListener listener=(button,checked)->enter.setEnabled(adult.isChecked()&&consent.isChecked());adult.setOnCheckedChangeListener(listener);consent.setOnCheckedChangeListener(listener);
-  enter.setOnClickListener(v->{if(adult.isChecked()&&consent.isChecked()){showSplash();FriendNotificationJob.schedule(this);FriendPushService.sync(this);web.loadUrl(HOME);}});
+  enter.setOnClickListener(v->{if(adult.isChecked()&&consent.isChecked()){enter.setEnabled(false);notifyFirstLaunch();}});
   Button exit=new Button(this);exit.setText("Decline & exit");exit.setOnClickListener(v->finish());content.addView(exit,new LinearLayout.LayoutParams(-1,-2));
   overlay.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
  }
@@ -202,7 +224,7 @@ public class MainActivity extends Activity {
   if(request==PICK){ValueCallback<Uri[]> cb=picker;picker=null;if(cb!=null)cb.onReceiveValue(result==RESULT_OK&&data!=null&&data.getData()!=null?new Uri[]{data.getData()}:null);}
   if(request==SAVE){byte[] bytes=pendingSave;pendingSave=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&bytes!=null){Uri uri=data.getData();new Thread(()->{boolean ok=false;try(OutputStream out=getContentResolver().openOutputStream(uri)){if(out!=null){out.write(bytes);ok=true;}}catch(Exception ignored){}final boolean success=ok;runOnUiThread(()->Toast.makeText(this,success?"Attachment saved":"Could not save attachment",Toast.LENGTH_SHORT).show());}).start();}}
  }
- @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==205){if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED){FriendNotificationJob.schedule(this);FriendPushService.sync(this);}else{FriendPushService.disable(this,getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getString("token",""));getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putBoolean("enabled",false).remove("token").apply();}}if(request==204){if(results.length>0)grantMic();else denyMic();}}
+ @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==205){if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED){FriendNotificationJob.schedule(this);FriendPushService.sync(this);if(web!=null&&trusted(web.getUrl()))web.evaluateJavascript("if(window.__veilNotificationReady)window.__veilNotificationReady()",null);}else{FriendPushService.disable(this,getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getString("token",""));getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putBoolean("enabled",false).putInt(NOTIFICATION_CHOICE,2).remove("token").apply();}}if(request==204){if(results.length>0)grantMic();else denyMic();}}
  @Override public void onBackPressed(){
   if(web!=null&&trusted(web.getUrl())&&overlay!=null&&overlay.getVisibility()!=View.VISIBLE){
    web.evaluateJavascript("Boolean(window.__veilMessengerBack&&window.__veilMessengerBack())", result->{if(!"true".equals(result)&&!isFinishing())super.onBackPressed();});return;
