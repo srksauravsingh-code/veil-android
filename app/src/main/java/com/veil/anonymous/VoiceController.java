@@ -33,7 +33,8 @@ final class VoiceController {
     try{
      String raw=message.getData();if(raw==null||raw.length()>700000)return;
      JSONObject o=new JSONObject(raw);String action=o.getString("action");
-     if("record".equals(action)){if(dialog!=null||recorder!=null)return;askRecord(reply);}
+     if("cancel".equals(action)){discard();}
+     else if("record".equals(action)){if(dialog!=null||recorder!=null){answer(reply,"cancelled",null);return;}askRecord(reply);}
      else if("play".equals(action)&&dialog==null&&recorder==null){String data=o.getString("data");if(data.length()>690000)return;byte[] b=Base64.decode(data,Base64.DEFAULT);if(!valid(b))return;askPlay(b);}
     }catch(Exception e){toast("Voice request unavailable");}
    });
@@ -44,7 +45,8 @@ final class VoiceController {
  private void answer(JavaScriptReplyProxy reply,String action,String data){try{JSONObject j=new JSONObject();j.put("action",action);if(data!=null)j.put("data",data);reply.postMessage(j.toString());}catch(Exception ignored){}}
  private void askRecord(JavaScriptReplyProxy reply){
   if(activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},203);answer(reply,"cancelled",null);toast("Grant microphone access, then tap Record again.");return;}
-  dialog=new AlertDialog.Builder(activity).setTitle("Record a voice message?").setMessage("Microphone will record for up to 30 seconds. Nothing is sent until you confirm.").setNegativeButton("Cancel",(d,w)->{dialog=null;answer(reply,"cancelled",null);}).setPositiveButton("Start",(d,w)->{dialog=null;begin(reply);}).setOnCancelListener(d->{dialog=null;answer(reply,"cancelled",null);}).create();dialog.show();
+  pending=reply;
+  dialog=new AlertDialog.Builder(activity).setTitle("Record a voice message?").setMessage("Microphone will record for up to 30 seconds. Nothing is sent until you confirm.").setNegativeButton("Cancel",(d,w)->{dialog=null;pending=null;answer(reply,"cancelled",null);}).setPositiveButton("Start",(d,w)->{dialog=null;begin(reply);}).setOnCancelListener(d->{dialog=null;pending=null;answer(reply,"cancelled",null);}).create();dialog.show();
  }
  private void begin(JavaScriptReplyProxy reply){
   pending=reply;
