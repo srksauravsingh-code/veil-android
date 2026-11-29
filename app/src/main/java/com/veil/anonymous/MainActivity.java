@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/1.6)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/2.0-rc2)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
@@ -95,7 +95,31 @@ public class MainActivity extends Activity {
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())showError();}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){if(r.isForMainFrame())showError();}
   });
-  overlay=new LinearLayout(this);overlay.setOrientation(LinearLayout.VERTICAL);overlay.setGravity(Gravity.CENTER);overlay.setBackgroundColor(0xff101018);overlay.setPadding(dp(24),dp(24),dp(24),dp(24));root.addView(overlay,new FrameLayout.LayoutParams(-1,-1));setContentView(root);showSplash();web.loadUrl(HOME);
+  overlay=new LinearLayout(this);overlay.setOrientation(LinearLayout.VERTICAL);overlay.setGravity(Gravity.CENTER);overlay.setBackgroundColor(0xff101018);overlay.setPadding(dp(24),dp(24),dp(24),dp(24));root.addView(overlay,new FrameLayout.LayoutParams(-1,-1));setContentView(root);showConsent();
+ }
+ private void readPolicy(String filename,String title){
+  try(java.io.InputStream in=getAssets().open("policies/"+filename);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+   byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);
+   ScrollView scroll=new ScrollView(this);TextView body=new TextView(this);body.setPadding(dp(20),dp(12),dp(20),dp(12));body.setTextSize(14);body.setText(out.toString("UTF-8"));body.setTextIsSelectable(true);scroll.addView(body);
+   new android.app.AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).show();
+  }catch(Exception e){Toast.makeText(this,"Policy unavailable. Do not proceed until it is available.",Toast.LENGTH_LONG).show();}
+ }
+ private void showConsent(){
+  overlay.animate().cancel();overlay.setAlpha(1f);overlay.setVisibility(View.VISIBLE);overlay.removeAllViews();
+  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+  LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setGravity(Gravity.CENTER_HORIZONTAL);content.setPadding(dp(8),dp(8),dp(8),dp(8));scroll.addView(content);
+  TextView brand=label("V E I L",30,0xffB5A0FF);brand.setTypeface(null,Typeface.BOLD);content.addView(brand);
+  content.addView(label("Before you enter",23,0xffF4F1FF));
+  TextView summary=label("Adults only (18+). This is an experimental beta, not an independently audited secure messenger. Direct calls may expose your IP address. Recipients can save copies. Public communities are currently disabled.",15,0xffF4F1FF);summary.setPadding(0,dp(16),0,dp(12));content.addView(summary);
+  String[] names={"Privacy notice (draft)","Beta terms (draft)","Community rules (draft)"};String[] paths={"PRIVACY.md","TERMS.md","COMMUNITY_RULES.md"};
+  for(int i=0;i<names.length;i++){final String file=paths[i],title=names[i];Button open=new Button(this);open.setText(title);open.setOnClickListener(v->readPolicy(file,title));content.addView(open,new LinearLayout.LayoutParams(-1,-2));}
+  CheckBox adult=new CheckBox(this);adult.setText("I confirm I am at least 18 years old.");adult.setTextColor(0xffF4F1FF);content.addView(adult);
+  CheckBox consent=new CheckBox(this);consent.setText("I have read the beta notices and agree to the rules and limitations.");consent.setTextColor(0xffF4F1FF);content.addView(consent);
+  Button enter=new Button(this);enter.setText("Accept & enter VEIL");enter.setEnabled(false);content.addView(enter,new LinearLayout.LayoutParams(-1,-2));
+  android.widget.CompoundButton.OnCheckedChangeListener listener=(button,checked)->enter.setEnabled(adult.isChecked()&&consent.isChecked());adult.setOnCheckedChangeListener(listener);consent.setOnCheckedChangeListener(listener);
+  enter.setOnClickListener(v->{if(adult.isChecked()&&consent.isChecked()){showSplash();web.loadUrl(HOME);}});
+  Button exit=new Button(this);exit.setText("Decline & exit");exit.setOnClickListener(v->finish());content.addView(exit,new LinearLayout.LayoutParams(-1,-2));
+  overlay.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
  }
  private void showSplash(){failed=false;overlay.animate().cancel();overlay.setAlpha(1f);overlay.setVisibility(View.VISIBLE);overlay.removeAllViews();ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.veil_logo);overlay.addView(logo,new LinearLayout.LayoutParams(dp(108),dp(108)));TextView name=label("V E I L",30,0xffB5A0FF);name.setTypeface(null,Typeface.BOLD);overlay.addView(name);overlay.addView(label("Beyond Identity",16,0xffF4F1FF));ProgressBar progress=new ProgressBar(this);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(36),dp(36));p.topMargin=dp(24);overlay.addView(progress,p);}
  private void showError(){if(isFinishing()||isDestroyed())return;failed=true;overlay.animate().cancel();overlay.setAlpha(1f);overlay.setVisibility(View.VISIBLE);overlay.removeAllViews();overlay.addView(label("Unable to connect",24,0xffF4F1FF));overlay.addView(label("Check your internet connection and try again.",16,0xffB5A0FF));Button retry=new Button(this);retry.setText("Retry");retry.setOnClickListener(v->{showSplash();web.loadUrl(HOME);});overlay.addView(retry);}
