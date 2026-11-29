@@ -29,6 +29,12 @@ public class MainActivity extends Activity {
  private long selectedContactUntil;
  private String friendsScript(){try(java.io.InputStream in=getAssets().open("veil-friends.js");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);return out.toString("UTF-8");}catch(Exception e){return "";}}
  private static final String NOTIFICATION_CHOICE="notification_onboarding_choice";
+ // Policy version is intentionally independent of app version. Increment on material policy changes.
+ private static final int POLICY_VERSION=1;
+ private android.content.SharedPreferences onboardingPrefs(){return getSharedPreferences("veil_onboarding",MODE_PRIVATE);}
+ private boolean acceptedPolicy(){return onboardingPrefs().getInt("accepted_policy",0)==POLICY_VERSION;}
+ private void showPolicies(){String[] names={"Privacy notice (draft)","Beta terms (draft)","Community rules (draft)"};String[] files={"PRIVACY.md","TERMS.md","COMMUNITY_RULES.md"};new android.app.AlertDialog.Builder(this).setTitle("VEIL privacy & terms").setItems(names,(d,i)->readPolicy(files[i],names[i])).setNegativeButton("Close",null).show();}
+
  private android.content.SharedPreferences notificationPrefs(){return getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE);}
  private void loadMessenger(){entryAccepted=true;showSplash();FriendNotificationJob.schedule(this);FriendPushService.sync(this);web.loadUrl(HOME);}
  private void notifyFirstLaunch(){
@@ -138,6 +144,7 @@ public class MainActivity extends Activity {
     if(!mainFrame||!trusted(origin.toString())||!trusted(view.getUrl()))return;
     runOnUiThread(()->{try{String raw=message.getData();if(raw==null||raw.length()>1000||isFinishing())return;JSONObject o=new JSONObject(raw);String action=o.optString("action");
      if("enable".equals(action)){String token=o.optString("token");if(token.matches("[a-f0-9]{64}"))new android.app.AlertDialog.Builder(this).setTitle("Enable friend notifications?").setMessage("Allow VEIL to register a Firebase Cloud Messaging device token with Google and the VEIL server. Generic notifications contain no message text. Until server delivery is enabled, VEIL checks unread messages periodically. Android may delay delivery.").setNegativeButton("Cancel",null).setPositiveButton("Enable",(d,w)->enableFriendNotifications(token)).show();}
+     else if("policies".equals(action)){if(entryAccepted)showPolicies();}
      else if("notification_ready".equals(action)){notificationReady(reply);}
      else if("notification_bind".equals(action)){bindStartupNotifications(o.optString("token"));}
      else if("disable".equals(action)){FriendPushService.disable(this,getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).getString("token",""));getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putBoolean("enabled",false).putInt(NOTIFICATION_CHOICE,2).remove("token").remove("last_notified").apply();getSystemService(android.app.job.JobScheduler.class).cancel(FriendNotificationJob.JOB_ID);getSystemService(android.app.NotificationManager.class).cancel(7042);Toast.makeText(this,"Friend notifications disabled",Toast.LENGTH_SHORT).show();}
@@ -164,7 +171,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.6-rc1)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.7-rc1)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
@@ -187,7 +194,7 @@ public class MainActivity extends Activity {
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())showError();}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){if(r.isForMainFrame())showError();}
   });
-  overlay=new LinearLayout(this);overlay.setOrientation(LinearLayout.VERTICAL);overlay.setGravity(Gravity.CENTER);overlay.setBackgroundColor(0xff101018);overlay.setPadding(dp(24),dp(24),dp(24),dp(24));root.addView(overlay,new FrameLayout.LayoutParams(-1,-1));setContentView(root);showConsent();
+  overlay=new LinearLayout(this);overlay.setOrientation(LinearLayout.VERTICAL);overlay.setGravity(Gravity.CENTER);overlay.setBackgroundColor(0xff101018);overlay.setPadding(dp(24),dp(24),dp(24),dp(24));root.addView(overlay,new FrameLayout.LayoutParams(-1,-1));setContentView(root);if(acceptedPolicy())notifyFirstLaunch();else showConsent();
  }
  private void readPolicy(String filename,String title){
   try(java.io.InputStream in=getAssets().open("policies/"+filename);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
@@ -209,7 +216,7 @@ public class MainActivity extends Activity {
   CheckBox consent=new CheckBox(this);consent.setText("I have read the beta notices and agree to the rules and limitations.");consent.setTextColor(0xffF4F1FF);content.addView(consent);
   Button enter=new Button(this);enter.setText("Accept & enter VEIL");enter.setEnabled(false);content.addView(enter,new LinearLayout.LayoutParams(-1,-2));
   android.widget.CompoundButton.OnCheckedChangeListener listener=(button,checked)->enter.setEnabled(adult.isChecked()&&consent.isChecked());adult.setOnCheckedChangeListener(listener);consent.setOnCheckedChangeListener(listener);
-  enter.setOnClickListener(v->{if(adult.isChecked()&&consent.isChecked()){enter.setEnabled(false);notifyFirstLaunch();}});
+  enter.setOnClickListener(v->{if(adult.isChecked()&&consent.isChecked()){enter.setEnabled(false);onboardingPrefs().edit().putInt("accepted_policy",POLICY_VERSION).apply();notifyFirstLaunch();}});
   Button exit=new Button(this);exit.setText("Decline & exit");exit.setOnClickListener(v->finish());content.addView(exit,new LinearLayout.LayoutParams(-1,-2));
   overlay.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
  }
