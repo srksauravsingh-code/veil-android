@@ -14,15 +14,15 @@ let expanded=false;function compact(){expanded=false;panel.style.cssText='';expa
 expand.onclick=()=>{if(!c||c.mode!=='video')return;if(expanded){compact();return;}expanded=true;panel.style.cssText='position:fixed;inset:0;z-index:9999;background:#101018;padding:16px;overflow:auto';expand.textContent='Exit expanded view';};
 let enabled=false,c=null,seen=new Set(),match=null,polling=false,pollFailures=0;
 function valid(x){return x&&current===x.session&&current.match===x.match&&current.key===x.key&&!chat.hidden;}
-function view(t){info.textContent=t;dial.hidden=!enabled||!!c;videoDial.hidden=dial.hidden;const visual=c?.mode==='video'&&!!c?.pc;stage.hidden=!visual;camera.hidden=!visual;flip.hidden=!visual;expand.hidden=!visual;accept.hidden=c?.state!=='ring';decline.hidden=c?.state!=='ring';mute.hidden=!c?.stream;end.hidden=!c;enable.textContent=enabled?'Disable calls':'Enable calls';}
+function view(t){window.__veilCallActive=!!c;info.textContent=t;dial.hidden=!enabled||!!c;videoDial.hidden=dial.hidden;const visual=c?.mode==='video'&&!!c?.pc;stage.hidden=!visual;camera.hidden=!visual;flip.hidden=!visual;expand.hidden=!visual;accept.hidden=c?.state!=='ring';decline.hidden=c?.state!=='ring';mute.hidden=!c?.stream;end.hidden=!c;enable.textContent=enabled?'Disable calls':'Enable calls';}
 function make(id,state,mode='audio'){return{id,mode,facing:'user',switching:false,session:current,match:current.match,key:current.key,token:current.token,state,created:Date.now(),pc:null,stream:null,timer:null};}
-async function signal(x,type,sdp){if(!valid(x))throw Error('Session changed');const msg={id:x.id,type,mode:x.mode};if(sdp)msg.sdp=sdp;const ct=await encrypt(x,enc.encode(JSON.stringify(msg)));if(!valid(x))throw Error('Session changed');await api(x,'call','send',{match:x.match,...ct});}
+async function signal(x,type,sdp){if(!valid(x))throw Error('Session changed');const msg={id:x.id,type:x.mode==='video'?'video_'+type:type};if(sdp)msg.sdp=sdp;const ct=await encrypt(x,enc.encode(JSON.stringify(msg)));if(!valid(x))throw Error('Session changed');await api(x,'call','send',{match:x.match,...ct});}
 function close(text,notify=false){const x=c;c=null;if(x){clearTimeout(x.timer);if(x.pc){x.pc.onconnectionstatechange=null;x.pc.ontrack=null;try{x.pc.close()}catch{}}x.stream?.getTracks().forEach(t=>t.stop());if(notify&&valid(x))signal(x,'end').catch(()=>{});}audio.pause();audio.srcObject=null;remote.srcObject=null;local.srcObject=null;compact();camera.textContent='Pause camera';mute.textContent='Mute';view(text);}
 window.__veilEndCall=()=>{close('Call ended',true);enabled=false;view('Calls disabled');};
 function timeout(x,ms=45000){clearTimeout(x.timer);x.timer=setTimeout(()=>{if(c===x)close('Call timed out',true)},ms);}
 function consent(mode='audio'){return confirm('Direct '+mode+' calls may reveal your IP address to the other participant. '+(mode==='video'?'If the call connects, your camera and microphone may transmit live. ':'')+'Do you agree?');}
 enable.onclick=()=>{if(enabled){close('Calls disabled',true);enabled=false;view('Calls disabled');return;}if(!consent())return;match=current?.match||null;enabled=true;view('Ready for calls');};
-async function dialMode(mode){if(!enabled||c||!current?.key||!consent(mode))return;const x=make(hex(crypto.getRandomValues(new Uint8Array(16))),'invite',mode);c=x;view('Calling… waiting for acceptance');timeout(x);try{await signal(x,'invite')}catch{if(c===x)close('Call invitation failed')}};dial.onclick=()=>dialMode('audio');videoDial.onclick=()=>dialMode('video');
+async function dialMode(mode){if(!enabled||c||!current?.key||window.__veilVoiceActive||!consent(mode))return;const x=make(hex(crypto.getRandomValues(new Uint8Array(16))),'invite',mode);c=x;view('Calling… waiting for acceptance');timeout(x);try{await signal(x,'invite')}catch{if(c===x)close('Call invitation failed')}};dial.onclick=()=>dialMode('audio');videoDial.onclick=()=>dialMode('video');
 decline.onclick=()=>close('Call declined',true);end.onclick=()=>close('Call ended',true);
 mute.onclick=()=>{if(!c?.stream)return;const tracks=c.stream.getAudioTracks(),next=!tracks[0]?.enabled;tracks.forEach(t=>t.enabled=next);mute.textContent=next?'Mute':'Unmute';};
 async function prepare(x){
@@ -37,10 +37,10 @@ async function prepare(x){
 }
 async function gather(pc){if(pc.iceGatheringState==='complete')return;await new Promise(resolve=>{let timer;const done=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',check);resolve();};const check=()=>{if(pc.iceGatheringState==='complete')done();};timer=setTimeout(done,8000);pc.addEventListener('icegatheringstatechange',check);check();});}
 async function offer(x){const pc=await prepare(x);await pc.setLocalDescription(await pc.createOffer());await gather(pc);if(c!==x||!valid(x))return;x.state='answer';await signal(x,'offer',pc.localDescription.sdp);if(c===x)view('Connecting call…');}
-accept.onclick=async()=>{const x=c;if(!x||x.state!=='ring'||!consent(x.mode))return;x.state='offer';view('Accepted · waiting for offer');timeout(x);try{await signal(x,'accept')}catch{if(c===x)close('Acceptance failed')}};
+accept.onclick=async()=>{const x=c;if(!x||x.state!=='ring'||window.__veilVoiceActive||!consent(x.mode))return;x.state='offer';view('Accepted · waiting for offer');timeout(x);try{await signal(x,'accept')}catch{if(c===x)close('Acceptance failed')}};
 async function receive(m,s){
- if(!/^[a-f0-9]{32}$/.test(m?.id||'')||!['invite','accept','offer','answer','end'].includes(m.type))return;
- const mode=m.mode||'audio';if(!['audio','video'].includes(mode))return;if(m.type==='invite'){if(!enabled||c||Date.now()-s.timestamp>30000)return;c=make(m.id,'ring',mode);panel.open=true;view('Incoming '+mode+' call');timeout(c,30000);return;}
+ if(!/^[a-f0-9]{32}$/.test(m?.id||'')||typeof m.type!=='string')return;
+ const mode=m.type.startsWith('video_')?'video':'audio';m={...m,type:mode==='video'?m.type.slice(6):m.type};if(!['invite','accept','offer','answer','end'].includes(m.type))return;if(m.type==='invite'){if(!enabled||c||window.__veilVoiceActive||Date.now()-s.timestamp>30000)return;c=make(m.id,'ring',mode);panel.open=true;view('Incoming '+mode+' call');timeout(c,30000);return;}
  const x=c;if(!x||x.id!==m.id||!valid(x)||x.mode!==mode)return;
  if(m.type==='end'){close('Other participant ended the call');return;}
  try{
@@ -60,7 +60,7 @@ async function changeCamera(switchFacing){
  const x=c;if(!x||!valid(x)||!x.videoSender||x.switching)return;x.switching=true;camera.disabled=flip.disabled=true;
  try{
   const old=x.videoSender.track;
-  if(old){await x.videoSender.replaceTrack(null);old.stop();x.stream.removeTrack(old);}
+  if(old){old.stop();x.stream.removeTrack(old);local.srcObject=null;camera.textContent='Resume camera';await x.videoSender.replaceTrack(null);if(c!==x||!valid(x))return;}
   local.srcObject=null;camera.textContent='Resume camera';
   if(!switchFacing&&old)return;
   if(switchFacing)x.facing=x.facing==='user'?'environment':'user';
@@ -73,5 +73,5 @@ async function changeCamera(switchFacing){
 camera.onclick=()=>changeCamera(false);flip.onclick=()=>changeCamera(true);
 const speaker=btn('Play call audio');speaker.onclick=()=>audio.play().catch(()=>{});panel.append(speaker);
 setInterval(poll,4000);new MutationObserver(()=>{if(chat.hidden){close('Conversation ended');enabled=false;view('Calls disabled');}}).observe(chat,{attributes:true,attributeFilter:['hidden']});
-window.addEventListener('pagehide',()=>window.__veilEndCall());view('Calls disabled');
+window.addEventListener('pagehide',()=>window.__veilEndCall());document.addEventListener('visibilitychange',()=>{if(document.hidden)window.__veilEndCall();});view('Calls disabled');
 })();
