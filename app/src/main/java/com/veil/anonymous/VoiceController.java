@@ -25,8 +25,9 @@ final class VoiceController {
  private JavaScriptReplyProxy pending;
  private Runnable timeout;
  VoiceController(Activity a){activity=a;}
- void attach(WebView web){
-  WebViewCompat.addWebMessageListener(web,"VeilVoice",Collections.singleton(ORIGIN),(view,message,origin,main,reply)->{
+ void attach(WebView web){attachBridge(web,"VeilVoice");attachBridge(web,"VeilFriendVoice");}
+ private void attachBridge(WebView web,String bridgeName){
+  WebViewCompat.addWebMessageListener(web,bridgeName,Collections.singleton(ORIGIN),(view,message,origin,main,reply)->{
    if(!main||!ORIGIN.equals(origin.toString())||!trusted(view.getUrl()))return;
    activity.runOnUiThread(()->{
     if(activity.isFinishing()||activity.isDestroyed())return;
