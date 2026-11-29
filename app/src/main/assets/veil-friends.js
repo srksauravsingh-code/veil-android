@@ -345,6 +345,7 @@ let resizeFrame=0,lastHeight=0;function resizeMessenger(){if(!panel.open||resize
 window.visualViewport?.addEventListener('resize',resizeMessenger);
 window.addEventListener('resize',resizeMessenger);
 function fullMessenger(open){if(open&&!isFull){unreadOnly=false;filterState();isFull=true;document.body.classList.add('vf-messenger-visible');previousOverflow=document.body.style.overflow;document.body.style.overflow='hidden';showMessengerView('list');resizeMessenger();}else if(!open&&isFull){isFull=false;document.body.classList.remove('vf-messenger-visible');document.body.style.overflow=previousOverflow;panel.style.removeProperty('height');lastHeight=0;showMessengerView('list');}}
+window.__veilOpenNotificationChats=()=>{if(home.hidden||busy||window.__veilCallActive||window.__veilFriendCallActive||window.__veilVoiceActive||window.__veilFriendVoiceActive||viewMode==='invitation'||voiceDraft)return false;if(!panel.open)panel.open=true;else if(viewMode!=='list')back.click();lastInboxPoll=0;queueMicrotask(passiveRefresh);return true;};
 window.__veilMessengerBack=()=>{if(!panel.open)return false;if(expandedCall){compactCall();return true;}if(viewMode==='invitation'){if(!busy)showMessengerView('list');return true;}if(viewMode!=='list'){back.click();return true;}panel.open=false;return true;};
 showMessengerView('list');
 async function heartbeatProfile(){if(session&&panel.open&&!home.hidden&&!document.hidden)try{await profileRequest('heartbeat');}catch{}}
