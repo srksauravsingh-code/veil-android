@@ -19,6 +19,7 @@ public class MainActivity extends Activity {
  private static final String HOME="https://"+HOST+"/";
  private WebView web;
  private VoiceController voice;
+ private String communityScript(){try(java.io.InputStream in=getAssets().open("veil-community.js");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);return out.toString("UTF-8");}catch(Exception e){return "";}}
  private PermissionRequest pendingMic;
  private android.app.AlertDialog micDialog;
  private boolean callSupported;
@@ -71,7 +72,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/1.5)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/1.6)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
@@ -90,7 +91,7 @@ public class MainActivity extends Activity {
   });
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){Uri u=r.getUrl();return !"https".equals(u.getScheme())||!HOST.equals(u.getHost());}
-   @Override public void onPageFinished(WebView v,String url){if(attachmentSupport&&trusted(url)){v.evaluateJavascript("(function(){if(window.__veilSavePatched)return;window.__veilSavePatched=true;const blobs=new Map(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=function(b){const u=create(b);if(b instanceof Blob&&b.size<=1900000&&blobs.size<8)blobs.set(u,b);return u;};URL.revokeObjectURL=function(u){blobs.delete(u);return revoke(u);};const old=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')&&/^VEIL-attachment[.](jpg|png|webp|pdf|txt)$/.test(this.download)){const name=this.download;Promise.resolve(blobs.get(this.href)).then(b=>{if(!b||b.size>1900000)throw Error('File unavailable');const reader=new FileReader();reader.onload=()=>VeilFileSave.postMessage(JSON.stringify({name,data:reader.result.split(',')[1]}));reader.readAsDataURL(b)}).catch(()=>alert('Unable to save attachment'));return;}return old.call(this);};})()",null);}if(voice!=null&&trusted(url))v.evaluateJavascript(voiceScript(),null);if(callSupported&&trusted(url))v.evaluateJavascript(callScript(),null);if(!failed&&overlay!=null){overlay.animate().alpha(0f).setDuration(250).withEndAction(()->{if(!failed&&overlay!=null)overlay.setVisibility(View.GONE);}).start();}}
+   @Override public void onPageFinished(WebView v,String url){if(attachmentSupport&&trusted(url)){v.evaluateJavascript("(function(){if(window.__veilSavePatched)return;window.__veilSavePatched=true;const blobs=new Map(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=function(b){const u=create(b);if(b instanceof Blob&&b.size<=1900000&&blobs.size<8)blobs.set(u,b);return u;};URL.revokeObjectURL=function(u){blobs.delete(u);return revoke(u);};const old=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')&&/^VEIL-attachment[.](jpg|png|webp|pdf|txt)$/.test(this.download)){const name=this.download;Promise.resolve(blobs.get(this.href)).then(b=>{if(!b||b.size>1900000)throw Error('File unavailable');const reader=new FileReader();reader.onload=()=>VeilFileSave.postMessage(JSON.stringify({name,data:reader.result.split(',')[1]}));reader.readAsDataURL(b)}).catch(()=>alert('Unable to save attachment'));return;}return old.call(this);};})()",null);}if(voice!=null&&trusted(url))v.evaluateJavascript(voiceScript(),null);if(callSupported&&trusted(url))v.evaluateJavascript(callScript(),null);if(trusted(url))v.evaluateJavascript(communityScript(),null);if(!failed&&overlay!=null){overlay.animate().alpha(0f).setDuration(250).withEndAction(()->{if(!failed&&overlay!=null)overlay.setVisibility(View.GONE);}).start();}}
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())showError();}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){if(r.isForMainFrame())showError();}
   });
