@@ -24,7 +24,17 @@ public class MainActivity extends Activity {
  private boolean callSupported;
  private String callScript(){try(java.io.InputStream in=getAssets().open("veil-call.js");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);return out.toString("UTF-8");}catch(Exception e){return "";}}
  private void denyMic(){if(micDialog!=null){micDialog.dismiss();micDialog=null;}if(pendingMic!=null){pendingMic.deny();pendingMic=null;}}
- private void grantMic(){PermissionRequest r=pendingMic;pendingMic=null;if(r!=null){if(trusted(web.getUrl())&&trusted(r.getOrigin().toString())&&checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED)r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else r.deny();}}
+ private String[] requestedMediaPermissions(PermissionRequest req){
+  java.util.ArrayList<String> permissions=new java.util.ArrayList<>();
+  for(String resource:req.getResources()){
+   if(PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource))permissions.add(android.Manifest.permission.RECORD_AUDIO);
+   else if(PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))permissions.add(android.Manifest.permission.CAMERA);
+   else return null;
+  }
+  return permissions.isEmpty()?null:permissions.toArray(new String[0]);
+ }
+ private void grantMic(){PermissionRequest r=pendingMic;pendingMic=null;if(r==null)return;String[] permissions=requestedMediaPermissions(r);if(permissions==null||!trusted(web.getUrl())||!trusted(r.getOrigin().toString())){r.deny();return;}for(String permission:permissions){if(checkSelfPermission(permission)!=android.content.pm.PackageManager.PERMISSION_GRANTED){r.deny();return;}}r.grant(r.getResources());}
+ private void requestMediaAccess(){if(pendingMic==null)return;String[] permissions=requestedMediaPermissions(pendingMic);if(permissions==null){denyMic();return;}java.util.ArrayList<String> missing=new java.util.ArrayList<>();for(String permission:permissions)if(checkSelfPermission(permission)!=android.content.pm.PackageManager.PERMISSION_GRANTED)missing.add(permission);if(missing.isEmpty())grantMic();else requestPermissions(missing.toArray(new String[0]),204);}
  private String voiceScript(){try(java.io.InputStream in=getAssets().open("veil-voice.js");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);return out.toString("UTF-8");}catch(Exception e){return "";}}
  private LinearLayout overlay;
  private FrameLayout root;
@@ -61,12 +71,12 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/1.4)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/1.5)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
-    if(!callSupported||!trusted(req.getOrigin().toString())||!trusted(web.getUrl())||pendingMic!=null||req.getResources().length!=1||!PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(req.getResources()[0])){req.deny();return;}
-    pendingMic=req;micDialog=new android.app.AlertDialog.Builder(MainActivity.this).setTitle("Allow microphone for this audio call?").setMessage("Only allow when you intentionally started or accepted a VEIL call.").setNegativeButton("Deny",(d,w)->denyMic()).setPositiveButton("Allow",(d,w)->{micDialog=null;if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED)grantMic();else requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},204);}).setOnCancelListener(d->denyMic()).create();micDialog.show();
+    if(!callSupported||!trusted(req.getOrigin().toString())||!trusted(web.getUrl())||pendingMic!=null||requestedMediaPermissions(req)==null){req.deny();return;}
+    pendingMic=req;boolean video=java.util.Arrays.asList(req.getResources()).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE);micDialog=new android.app.AlertDialog.Builder(MainActivity.this).setTitle(video?"Allow camera access for this video call?":"Allow microphone for this audio call?").setMessage("Allow only if you intentionally started or accepted this call. Camera or microphone content may be sent live to the other participant.").setNegativeButton("Deny",(d,w)->denyMic()).setPositiveButton("Allow",(d,w)->{micDialog=null;requestMediaAccess();}).setOnCancelListener(d->denyMic()).create();micDialog.show();
    });}
    @Override public void onPermissionRequestCanceled(PermissionRequest req){runOnUiThread(()->{if(pendingMic==req){pendingMic=null;if(micDialog!=null){micDialog.dismiss();micDialog=null;}}});}
 
@@ -93,7 +103,7 @@ public class MainActivity extends Activity {
   if(request==PICK){ValueCallback<Uri[]> cb=picker;picker=null;if(cb!=null)cb.onReceiveValue(result==RESULT_OK&&data!=null&&data.getData()!=null?new Uri[]{data.getData()}:null);}
   if(request==SAVE){byte[] bytes=pendingSave;pendingSave=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&bytes!=null){Uri uri=data.getData();new Thread(()->{boolean ok=false;try(OutputStream out=getContentResolver().openOutputStream(uri)){if(out!=null){out.write(bytes);ok=true;}}catch(Exception ignored){}final boolean success=ok;runOnUiThread(()->Toast.makeText(this,success?"Attachment saved":"Could not save attachment",Toast.LENGTH_SHORT).show());}).start();}}
  }
- @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==204){if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)grantMic();else denyMic();}}
+ @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==204){if(results.length>0)grantMic();else denyMic();}}
  @Override protected void onStop(){denyMic();if(web!=null)web.evaluateJavascript("if(window.__veilEndCall)window.__veilEndCall()",null);super.onStop();}
  @Override protected void onPause(){if(voice!=null)voice.discard();super.onPause();}
  @Override public void onDestroy(){denyMic();if(voice!=null)voice.discard();if(picker!=null){picker.onReceiveValue(null);picker=null;}pendingSave=null;if(web!=null){web.stopLoading();root.removeView(web);web.destroy();}super.onDestroy();}
