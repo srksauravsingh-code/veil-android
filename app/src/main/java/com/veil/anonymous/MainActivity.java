@@ -98,7 +98,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.0-rc1)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.1-rc1)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
@@ -156,6 +156,12 @@ public class MainActivity extends Activity {
   if(request==SAVE){byte[] bytes=pendingSave;pendingSave=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&bytes!=null){Uri uri=data.getData();new Thread(()->{boolean ok=false;try(OutputStream out=getContentResolver().openOutputStream(uri)){if(out!=null){out.write(bytes);ok=true;}}catch(Exception ignored){}final boolean success=ok;runOnUiThread(()->Toast.makeText(this,success?"Attachment saved":"Could not save attachment",Toast.LENGTH_SHORT).show());}).start();}}
  }
  @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==205){if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)FriendNotificationJob.schedule(this);else getSharedPreferences(FriendNotificationJob.PREFS,MODE_PRIVATE).edit().putBoolean("enabled",false).remove("token").apply();}if(request==204){if(results.length>0)grantMic();else denyMic();}}
+ @Override public void onBackPressed(){
+  if(web!=null&&trusted(web.getUrl())&&overlay!=null&&overlay.getVisibility()!=View.VISIBLE){
+   web.evaluateJavascript("Boolean(window.__veilMessengerBack&&window.__veilMessengerBack())", result->{if(!"true".equals(result)&&!isFinishing())super.onBackPressed();});return;
+  }
+  super.onBackPressed();
+ }
  @Override protected void onStop(){denyMic();if(web!=null)web.evaluateJavascript("if(window.__veilEndCall)window.__veilEndCall();if(window.__veilEndFriendCall)window.__veilEndFriendCall()",null);super.onStop();}
  @Override protected void onPause(){if(voice!=null)voice.discard();super.onPause();}
  @Override public void onDestroy(){denyMic();if(voice!=null)voice.discard();if(picker!=null){picker.onReceiveValue(null);picker=null;}pendingSave=null;if(web!=null){web.stopLoading();root.removeView(web);web.destroy();}super.onDestroy();}
