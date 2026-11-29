@@ -30,6 +30,14 @@ public class FriendNotificationJob extends JobService {
    nm.notify(7042,n);p.edit().putLong("last_notified",id).apply();
   }catch(Exception ignored){}
  }
+ static void testNotification(Context c){
+  if(!allowed(c)){android.widget.Toast.makeText(c,"Notification permission is disabled. Open Android settings.",android.widget.Toast.LENGTH_LONG).show();return;}
+  NotificationManager nm=c.getSystemService(NotificationManager.class);
+  nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Friend messages",NotificationManager.IMPORTANCE_DEFAULT));
+  if(nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){android.widget.Toast.makeText(c,"Friend messages channel is disabled.",android.widget.Toast.LENGTH_LONG).show();return;}
+  Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_email).setContentTitle("VEIL notification test").setContentText("Android notification channel is working.").setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
+  nm.notify(7043,n);
+ }
  private volatile boolean stopped;
  @Override public boolean onStartJob(JobParameters params){stopped=false;new Thread(()->{
   HttpURLConnection connection=null;try{
