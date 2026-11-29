@@ -18,6 +18,8 @@ public class MainActivity extends Activity {
  private static final String HOST="veil-anonymous-chat-lemon.vercel.app";
  private static final String HOME="https://"+HOST+"/";
  private WebView web;
+ private VoiceController voice;
+ private String voiceScript(){try(java.io.InputStream in=getAssets().open("veil-voice.js");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);return out.toString("UTF-8");}catch(Exception e){return "";}}
  private LinearLayout overlay;
  private FrameLayout root;
  private boolean failed=false;
@@ -37,6 +39,7 @@ public class MainActivity extends Activity {
   web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
   attachmentSupport=WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER);
   if(attachmentSupport){
+   voice=new VoiceController(this);voice.attach(web);
    WebViewCompat.addWebMessageListener(web,"VeilFileSave",java.util.Collections.singleton("https://"+HOST),(view,message,origin,mainFrame,reply)->{
     if(!mainFrame||!trusted(origin.toString())||!trusted(view.getUrl())||pendingSave!=null)return;
     try{
@@ -51,7 +54,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/1.2)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/1.3)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams params){
@@ -64,7 +67,7 @@ public class MainActivity extends Activity {
   });
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){Uri u=r.getUrl();return !"https".equals(u.getScheme())||!HOST.equals(u.getHost());}
-   @Override public void onPageFinished(WebView v,String url){if(attachmentSupport&&trusted(url)){v.evaluateJavascript("(function(){if(window.__veilSavePatched)return;window.__veilSavePatched=true;const blobs=new Map(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=function(b){const u=create(b);if(b instanceof Blob&&b.size<=1900000&&blobs.size<8)blobs.set(u,b);return u;};URL.revokeObjectURL=function(u){blobs.delete(u);return revoke(u);};const old=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')&&/^VEIL-attachment[.](jpg|png|webp|pdf|txt)$/.test(this.download)){const name=this.download;Promise.resolve(blobs.get(this.href)).then(b=>{if(!b||b.size>1900000)throw Error('File unavailable');const reader=new FileReader();reader.onload=()=>VeilFileSave.postMessage(JSON.stringify({name,data:reader.result.split(',')[1]}));reader.readAsDataURL(b)}).catch(()=>alert('Unable to save attachment'));return;}return old.call(this);};})()",null);}if(!failed&&overlay!=null){overlay.animate().alpha(0f).setDuration(250).withEndAction(()->{if(!failed&&overlay!=null)overlay.setVisibility(View.GONE);}).start();}}
+   @Override public void onPageFinished(WebView v,String url){if(attachmentSupport&&trusted(url)){v.evaluateJavascript("(function(){if(window.__veilSavePatched)return;window.__veilSavePatched=true;const blobs=new Map(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=function(b){const u=create(b);if(b instanceof Blob&&b.size<=1900000&&blobs.size<8)blobs.set(u,b);return u;};URL.revokeObjectURL=function(u){blobs.delete(u);return revoke(u);};const old=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')&&/^VEIL-attachment[.](jpg|png|webp|pdf|txt)$/.test(this.download)){const name=this.download;Promise.resolve(blobs.get(this.href)).then(b=>{if(!b||b.size>1900000)throw Error('File unavailable');const reader=new FileReader();reader.onload=()=>VeilFileSave.postMessage(JSON.stringify({name,data:reader.result.split(',')[1]}));reader.readAsDataURL(b)}).catch(()=>alert('Unable to save attachment'));return;}return old.call(this);};})()",null);}if(voice!=null&&trusted(url))v.evaluateJavascript(voiceScript(),null);if(!failed&&overlay!=null){overlay.animate().alpha(0f).setDuration(250).withEndAction(()->{if(!failed&&overlay!=null)overlay.setVisibility(View.GONE);}).start();}}
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())showError();}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){if(r.isForMainFrame())showError();}
   });
@@ -77,5 +80,6 @@ public class MainActivity extends Activity {
   if(request==PICK){ValueCallback<Uri[]> cb=picker;picker=null;if(cb!=null)cb.onReceiveValue(result==RESULT_OK&&data!=null&&data.getData()!=null?new Uri[]{data.getData()}:null);}
   if(request==SAVE){byte[] bytes=pendingSave;pendingSave=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&bytes!=null){Uri uri=data.getData();new Thread(()->{boolean ok=false;try(OutputStream out=getContentResolver().openOutputStream(uri)){if(out!=null){out.write(bytes);ok=true;}}catch(Exception ignored){}final boolean success=ok;runOnUiThread(()->Toast.makeText(this,success?"Attachment saved":"Could not save attachment",Toast.LENGTH_SHORT).show());}).start();}}
  }
- @Override public void onDestroy(){if(picker!=null){picker.onReceiveValue(null);picker=null;}pendingSave=null;if(web!=null){web.stopLoading();root.removeView(web);web.destroy();}super.onDestroy();}
+ @Override protected void onPause(){if(voice!=null)voice.discard();super.onPause();}
+ @Override public void onDestroy(){if(voice!=null)voice.discard();if(picker!=null){picker.onReceiveValue(null);picker=null;}pendingSave=null;if(web!=null){web.stopLoading();root.removeView(web);web.destroy();}super.onDestroy();}
 }
