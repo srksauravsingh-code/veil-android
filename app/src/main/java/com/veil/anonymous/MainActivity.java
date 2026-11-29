@@ -117,7 +117,7 @@ public class MainActivity extends Activity {
  }
  private void shareInvite(String code,String number){
   if(!validInvite(code))return;
-  String body="Join me on VEIL!\nPIN: "+formatInvite(code)+"\nCopy this message, open VEIL and tap Join with PIN > Paste invitation. Keep it private.";
+  String body="Join me on VEIL!\nPIN: "+formatInvite(code)+"\nCopy this message, open VEIL and tap Join with PIN > Paste & join. Keep it private.";
   try{Intent i;if(number!=null){i=new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",number,null));i.putExtra("sms_body",body);startActivity(i);}else{i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,body);startActivity(Intent.createChooser(i,"Invite a friend"));}}
   catch(Exception e){Toast.makeText(this,"Invitation sharing unavailable. Copy the code instead.",Toast.LENGTH_LONG).show();}
  }
@@ -156,7 +156,7 @@ public class MainActivity extends Activity {
   root=new FrameLayout(this);root.setBackgroundColor(0xff101018);
   if(Build.VERSION.SDK_INT>=35){root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(i.left,i.top,i.right,i.bottom);return insets;});}
   web=new WebView(this);web.setBackgroundColor(0xff101018);root.addView(web,new FrameLayout.LayoutParams(-1,-1));
-  web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+  web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setUseWideViewPort(true);web.getSettings().setLoadWithOverviewMode(false);web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
   callSupported=true;web.getSettings().setMediaPlaybackRequiresUserGesture(false);
   attachmentSupport=WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER);
   if(attachmentSupport){
@@ -193,7 +193,7 @@ public class MainActivity extends Activity {
      }).show();
     }catch(Exception e){Toast.makeText(this,"Attachment rejected",Toast.LENGTH_SHORT).show();}
    });
-   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.8-rc1)"));
+   web.getSettings().setUserAgentString(web.getSettings().getUserAgentString().replace("; wv)","; VEIL/4.9-rc1)"));
   }
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onPermissionRequest(PermissionRequest req){runOnUiThread(()->{
@@ -212,7 +212,7 @@ public class MainActivity extends Activity {
   });
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){Uri u=r.getUrl();return !"https".equals(u.getScheme())||!HOST.equals(u.getHost());}
-   @Override public void onPageFinished(WebView v,String url){if(attachmentSupport&&trusted(url)){v.evaluateJavascript("(function(){if(window.__veilSavePatched)return;window.__veilSavePatched=true;const blobs=new Map(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=function(b){const u=create(b);if(b instanceof Blob&&b.size<=1900000&&blobs.size<8)blobs.set(u,b);return u;};URL.revokeObjectURL=function(u){blobs.delete(u);return revoke(u);};const old=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')&&/^VEIL-attachment[.](jpg|png|webp|pdf|txt|mp4)$/.test(this.download)){const name=this.download;Promise.resolve(blobs.get(this.href)).then(b=>{if(!b||b.size>1900000)throw Error('File unavailable');const reader=new FileReader();reader.onload=()=>VeilFileSave.postMessage(JSON.stringify({name,data:reader.result.split(',')[1]}));reader.readAsDataURL(b)}).catch(()=>alert('Unable to save attachment'));return;}return old.call(this);};})()",null);}if(voice!=null&&trusted(url))v.evaluateJavascript(voiceScript(),null);if(callSupported&&trusted(url))v.evaluateJavascript(callScript(),null);if(trusted(url)){v.evaluateJavascript(communityScript(),null);v.evaluateJavascript(friendsScript(),result->openNotificationChats());}if(!failed&&overlay!=null){overlay.animate().alpha(0f).setDuration(250).withEndAction(()->{if(!failed&&overlay!=null)overlay.setVisibility(View.GONE);}).start();}}
+   @Override public void onPageFinished(WebView v,String url){if(attachmentSupport&&trusted(url)){v.evaluateJavascript("(function(){if(window.__veilSavePatched)return;window.__veilSavePatched=true;const blobs=new Map(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=function(b){const u=create(b);if(b instanceof Blob&&b.size<=1900000&&blobs.size<8)blobs.set(u,b);return u;};URL.revokeObjectURL=function(u){blobs.delete(u);return revoke(u);};const old=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')&&/^VEIL-attachment[.](jpg|png|webp|pdf|txt|mp4)$/.test(this.download)){const name=this.download;Promise.resolve(blobs.get(this.href)).then(b=>{if(!b||b.size>1900000)throw Error('File unavailable');const reader=new FileReader();reader.onload=()=>VeilFileSave.postMessage(JSON.stringify({name,data:reader.result.split(',')[1]}));reader.readAsDataURL(b)}).catch(()=>alert('Unable to save attachment'));return;}return old.call(this);};})()",null);}if(voice!=null&&trusted(url))v.evaluateJavascript(voiceScript(),null);if(callSupported&&trusted(url))v.evaluateJavascript(callScript(),null);if(trusted(url)){v.evaluateJavascript("(function(){let m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.append(m);}m.content='width=device-width, initial-scale=1';})()",null);v.evaluateJavascript(communityScript(),null);v.evaluateJavascript(friendsScript(),result->openNotificationChats());}if(!failed&&overlay!=null){overlay.animate().alpha(0f).setDuration(250).withEndAction(()->{if(!failed&&overlay!=null)overlay.setVisibility(View.GONE);}).start();}}
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())showError();}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){if(r.isForMainFrame())showError();}
   });
